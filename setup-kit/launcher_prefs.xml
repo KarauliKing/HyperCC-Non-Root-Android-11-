@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="onboarding_done" value="true" />
+    <boolean name="dynamic_island_unlocked" value="true" />
+    <boolean name="island_enabled" value="false" />
+    <string name="wallpaper_mode">SYSTEM</string>
+</map>

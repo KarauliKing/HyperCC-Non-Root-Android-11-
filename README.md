@@ -51,7 +51,7 @@ Go to [**Releases → v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-An
 Download from [**Releases v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7) and install on your phone:
 1. **`HyperCC.apk`** *(Mandatory — Control Center & Notifications)*
 2. **`SmartIsland-v7.6.0.apk`** *(Optional — Dynamic Island pill)*
-3. **`Launcher-iOS.apk`** *(Optional — iOS Home Screen & Dock)*
+3. **`Launcher-iOS.apk`** *(Optional — Patched Custom Wallpaper Edition: iOS Home Screen, Glass Dock, System/Gallery Wallpaper & In-App Photo Picker)*
 
 #### Step 2: Grant One-Time ADB Permissions (PC + Platform-Tools)
 Connect your phone with **USB Debugging ON** and run these ADB commands once:
@@ -97,6 +97,7 @@ adb shell settings put secure accessibility_enabled 1
 - **Swipe Left / Right inside panel:** Switches between Quick Settings and Notifications.
 - **Long-press any tile:** Opens the detailed info/control sheet.
 - **Tap Center Notch:** Interacts with **SmartIsland** (if enabled) without triggering HyperCC.
+- **Set Custom Wallpaper Anytime:** Open **iOS Launcher** → **Wallpaper Home** and pick **System / Gallery Wallpaper** (matches AI Gallery / Google Photos / Live Wallpaper), **Custom Photo (In-App)** (`Pilih Foto`), or **Default iOS Gradient**.
 
 ---
 

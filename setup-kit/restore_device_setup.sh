@@ -29,6 +29,10 @@ appops set net.adnan120hz.launcher SYSTEM_ALERT_WINDOW allow 2>/dev/null || true
 appops set net.adnan120hz.launcher WRITE_SETTINGS allow 2>/dev/null || true
 cmd notification allow_listener net.adnan120hz.launcher/net.adnan120hz.launcher.MusicListenerService 2>/dev/null || true
 cmd package set-home-activity net.adnan120hz.launcher/.MainActivity 2>/dev/null || true
+if [ -f /data/local/tmp/launcher_prefs.xml ]; then
+    run-as net.adnan120hz.launcher mkdir -p /data/data/net.adnan120hz.launcher/shared_prefs 2>/dev/null || true
+    run-as net.adnan120hz.launcher cp /data/local/tmp/launcher_prefs.xml /data/data/net.adnan120hz.launcher/shared_prefs/launcher_prefs.xml 2>/dev/null || true
+fi
 # Keep XOSLauncher enabled only for Quickstep Recents/Gestures + XTheme, with popups/listener suppressed
 pm enable com.transsion.XOSLauncher >/dev/null 2>&1 || true
 appops set com.transsion.XOSLauncher SYSTEM_ALERT_WINDOW ignore 2>/dev/null || true

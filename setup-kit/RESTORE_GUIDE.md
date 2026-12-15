@@ -7,9 +7,9 @@ Is folder me aapke phone ka **100% Shizuku-free open-source iOS + HyperOS setup 
 ## Folder Contents
 - `HyperCC.apk` — System-wide **HyperOS/iOS style Control Center** & **Notifications** overlay (`com.example.hypercc`, custom Shizuku-free build `v2.7`: working Brightness/Volume sliders, direct Wi-Fi/Bluetooth/Battery Saver/Location/Dark Theme/Invert toggles via `WRITE_SECURE_SETTINGS`, SmartIsland ON/OFF center-notch pass-through, NFC auto-hidden on non-NFC devices, Mobile Data switch shortcut)
 - `SmartIsland-v7.6.0.apk` — Dynamic Island notch overlay (`com.agupta07505.smartisland`)
-- `Launcher-iOS.apk` — iOS style Home Screen, glass dock, App Library (`net.adnan120hz.launcher`)
+- `Launcher-iOS.apk` — Patched iOS style Home Screen, glass dock, App Library (`net.adnan120hz.launcher`, **Custom Wallpaper enabled**: System/Gallery Wallpaper + In-App Photo Picker + Default Gradient)
 - `iOS18-AppleOS-XTheme-DIY.zth`, `ios18_home_wallpaper.jpg`, `ios18_lock_wallpaper.jpg` — Custom DIY XTheme aur iOS 18 wallpapers
-- `hypercc_prefs.xml` — HyperCC saved settings (`HyperOS` panel style + `Large` 72dp edge swipe area)
+- `hypercc_prefs.xml`, `launcher_prefs.xml` — HyperCC (`HyperOS` style + `Large` 72dp edge) aur Launcher-iOS (`SYSTEM` wallpaper + duplicate notch OFF) saved settings
 - `debloat_safe.sh` — Verified XOS safe debloat script (`Gallery`, `imo`, `hoffnung`, `FaceID`, `XOSLauncher`/`XTheme` preserved taaki Gesture Nav aur Recent Apps 100% kaam karein)
 - `restore_device_setup.sh` — On-device `WRITE_SECURE_SETTINGS` & runtime permissions, Notification Listeners, DND access, Accessibility services, Default Home, Gesture Navigation, aur `XOSLauncher` quiet-background setup (100% Shizuku-free taaki UPI/payment apps clean chalein)
 - `Restore-Infinix-iOS-Setup.ps1` / `Restore-Setup.bat` — 1-click Windows restore script

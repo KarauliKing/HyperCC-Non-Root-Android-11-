@@ -78,11 +78,14 @@ if (-not $SkipTheme) {
 
 Write-Host "`n[4/5] Restoring HyperCC HyperOS prefs, permissions, listeners, overlays & Gesture Nav..." -ForegroundColor Cyan
 Invoke-Adb @("push", "$KitDir\hypercc_prefs.xml", "/data/local/tmp/hypercc_prefs.xml") | Out-Null
+if (Test-Path -LiteralPath "$KitDir\launcher_prefs.xml") {
+    Invoke-Adb @("push", "$KitDir\launcher_prefs.xml", "/data/local/tmp/launcher_prefs.xml") | Out-Null
+}
 Invoke-Adb @("push", "$KitDir\restore_device_setup.sh", "/data/local/tmp/restore_device_setup.sh") | Out-Null
 Invoke-Adb @("shell", "sed -i 's/\r$//' /data/local/tmp/restore_device_setup.sh; sh /data/local/tmp/restore_device_setup.sh")
 
 Write-Host "`n[5/5] Cleaning temporary files on phone..." -ForegroundColor Cyan
-Invoke-Adb @("shell", "rm -f /data/local/tmp/debloat_safe.sh /data/local/tmp/restore_device_setup.sh /data/local/tmp/hypercc_prefs.xml")
+Invoke-Adb @("shell", "rm -f /data/local/tmp/debloat_safe.sh /data/local/tmp/restore_device_setup.sh /data/local/tmp/hypercc_prefs.xml /data/local/tmp/launcher_prefs.xml")
 
 Write-Host "`n==========================================" -ForegroundColor Green
 Write-Host " RESTORE COMPLETE!" -ForegroundColor Green
