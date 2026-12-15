@@ -20,12 +20,12 @@ An open-source, **Shizuku-free** edition of **HyperCC** (HyperOS + AOSP Control 
 
 ---
 
-## Quick Downloads (`v2.7` Release)
+## Quick Downloads (`v2.8` Release)
 
-Go to [**Releases → v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7):
+Go to [**Releases → v2.8 (Latest)**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8):
 - **`HyperCC.apk`** — Shizuku-free Control Center + Notifications overlay
 - **`SmartIsland-v7.6.0.apk`** — Dynamic Island pill overlay
-- **`Launcher-iOS.apk`** — iOS-style Home Launcher + Glass Dock
+- **`Launcher-iOS.apk`** — Full-English iOS Home Launcher (System/Custom Wallpaper, 6 iOS Widgets with 12h AM/PM & 24h Clock, Live Analog Clock Icon, Direct Long-Press Drag & Multi-Page `+ Page`, Left-Side App Search, `@karauli01king` Settings credit)
 - **`OpenSource_Apps_Complete_Kit.zip`** — Complete 1-click Windows PC restore pack (includes all 3 APKs, ADB restore scripts, safe debloat script, DIY XTheme, and wallpapers)
 
 ---
@@ -34,7 +34,7 @@ Go to [**Releases → v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-An
 
 ### Method 1: 1-Click Setup Using Windows PC (Easiest)
 
-1. Download **`OpenSource_Apps_Complete_Kit.zip`** from [**Releases v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7) and extract it to a folder.
+1. Download **`OpenSource_Apps_Complete_Kit.zip`** from [**Releases v2.8**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8) and extract it to a folder.
 2. On your Android phone:
    - Open **Settings → My Phone → tap Build Number 7 times** to unlock Developer Options.
    - Go to **Settings → System → Developer Options → enable USB Debugging**.
@@ -48,10 +48,10 @@ Go to [**Releases → v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-An
 ### Method 2: Manual Step-by-Step Setup (Any Non-Root Android 11+ Phone)
 
 #### Step 1: Install the APKs
-Download from [**Releases v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7) and install on your phone:
+Download from [**Releases v2.8**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8) and install on your phone:
 1. **`HyperCC.apk`** *(Mandatory — Control Center & Notifications)*
 2. **`SmartIsland-v7.6.0.apk`** *(Optional — Dynamic Island pill)*
-3. **`Launcher-iOS.apk`** *(Optional — Patched Custom Wallpaper Edition: iOS Home Screen, Glass Dock, System/Gallery Wallpaper & In-App Photo Picker)*
+3. **`Launcher-iOS.apk`** *(Optional — Full-English iOS Launcher with Custom Wallpaper, 6 iOS Widgets, Live Clock Icon, Direct Drag & Multi-Page Home)*
 
 #### Step 2: Grant One-Time ADB Permissions (PC + Platform-Tools)
 Connect your phone with **USB Debugging ON** and run these ADB commands once:
@@ -97,7 +97,10 @@ adb shell settings put secure accessibility_enabled 1
 - **Swipe Left / Right inside panel:** Switches between Quick Settings and Notifications.
 - **Long-press any tile:** Opens the detailed info/control sheet.
 - **Tap Center Notch:** Interacts with **SmartIsland** (if enabled) without triggering HyperCC.
-- **Set Custom Wallpaper Anytime:** Open **iOS Launcher** → **Wallpaper Home** and pick **System / Gallery Wallpaper** (matches AI Gallery / Google Photos / Live Wallpaper), **Custom Photo (In-App)** (`Pilih Foto`), or **Default iOS Gradient**.
+- **Set Custom Wallpaper Anytime:** Open **Launcher Settings** → **Home Wallpaper** and pick **System / Gallery Wallpaper** (matches AI Gallery / Google Photos / Live Wallpaper), **Custom Photo (In-App)** (`Choose Photo`), or **Default iOS Gradient**.
+- **6 Built-in iOS Home Widgets + Live Clock Icon:** Open **Launcher Settings** → **iOS Widgets (Home Screen)** to toggle & reorder **Clock** (**12h AM/PM** or **24h** format), **Calendar**, **Battery**, **Music Player**, **Photos Frame**, and **Quick Status** cards directly above Home app icons. The Clock app icon itself (`Clock` / Transsion / ColorOS / Google / AOSP) renders as a live ticking iOS analog clock.
+- **Left-Side App Search & Multi-Page Home:** **Home Page 1** stays your main default screen; swipe **right** (left side) for **App Search / App Library**, or swipe **left** for **Page 2 / additional Home pages** (`+ Page` in Edit Mode or **Add New Home Page** in Settings).
+- **Direct Drag-and-Drop App Moving:** Long-press & drag any Home app directly across slots or near screen edges to move freely between Page 1, Page 2, or create a new page — or long-press and tap **Page 1 / Page 2 / + New Page** pills directly (**`+ Home`** in App Library adds removed apps back).
 
 ---
 
