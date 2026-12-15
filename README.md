@@ -100,7 +100,7 @@ adb shell settings put secure accessibility_enabled 1
 - **Set Custom Wallpaper Anytime:** Open **Launcher Settings** → **Home Wallpaper** and pick **System / Gallery Wallpaper** (matches AI Gallery / Google Photos / Live Wallpaper), **Custom Photo (In-App)** (`Choose Photo`), or **Default iOS Gradient**.
 - **6 Built-in iOS Home Widgets + Live Clock Icon:** Open **Launcher Settings** → **iOS Widgets (Home Screen)** to toggle & reorder **Clock** (**12h AM/PM** or **24h** format), **Calendar**, **Battery**, **Music Player**, **Photos Frame**, and **Quick Status** cards directly above Home app icons. The Clock app icon itself (`Clock` / Transsion / ColorOS / Google / AOSP) renders as a live ticking iOS analog clock.
 - **Left-Side App Search & Multi-Page Home:** **Home Page 1** stays your main default screen; swipe **right** (left side) for **App Search / App Library**, or swipe **left** for **Page 2 / additional Home pages** (`+ Page` in Edit Mode or **Add New Home Page** in Settings).
-- **Direct Drag-and-Drop App Moving:** Long-press & drag any Home app directly across slots or near screen edges to move freely between Page 1, Page 2, or create a new page — or long-press and tap **Page 1 / Page 2 / + New Page** pills directly (**`+ Home`** in App Library adds removed apps back).
+- **Direct Drag-and-Drop App Moving + App Info & Uninstall:** Long-press & drag any Home app directly across slots or near screen edges to move freely between Page 1, Page 2, or create a new page — or tap **Page 1 / Page 2 / + New Page** pills, **`ℹ App Info`** (Permissions, Notifications, Storage, Force Stop), or the compact **`🗑 Uninstall`** button (**`+ Home`** in App Library adds removed apps back).
 
 ---
 
