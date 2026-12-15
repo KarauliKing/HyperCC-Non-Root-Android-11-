@@ -1,51 +1,63 @@
 # HyperCC Non-Root Android 11+ (Shizuku-Free Edition)
 
-An open-source, **Shizuku-free** fork/modification of **HyperCC** (credit to the original HyperCC developer for the AOSP + HyperOS Control Center & Notification shade foundation) optimized to work cleanly on **non-root Android 11+** phones (tested on **Infinix X689 / Helio G85** Stock ROM) without triggering banking/UPI payment app checks.
+> **Project Curated, Tested & Maintained by [@karauli01king](https://github.com/KarauliKing)**
+> *(Original HyperCC app architecture credit goes to the original HyperCC developer.)*
 
-> **Why Shizuku-Free?**
-> Running Shizuku on Android causes some banking and UPI payment apps (e.g., PhonePe, Navi, BHIM) to flag or block usage. This build removes the `dev.rikka.shizuku` dependency completely and uses standard Android APIs + a one-time `WRITE_SECURE_SETTINGS` ADB grant instead.
-
----
-
-## Key Improvements in This Edition (`v2.7`)
-
-- **100% Shizuku-Free Controls:**
-  - **Wi-Fi** direct toggle (`targetSdk 28` compatibility)
-  - **Bluetooth** direct toggle (`BLUETOOTH_ADMIN` / `BluetoothAdapter`)
-  - **Battery Saver, Location, Dark Theme, Color Inversion** direct 1-tap toggles via `WRITE_SECURE_SETTINGS`
-  - **Flashlight, DND, Auto-rotate, Sound Mode, Screenshot, Lock Screen, Power Menu**
-- **Fixed HyperOS Control Center Sliders & Taps:**
-  - Vertical **Brightness** and **Media Volume** sliders call `requestDisallowInterceptTouchEvent(true)` and are excluded from vertical close/horizontal page drag interception — smooth dragging without accidentally closing the panel.
-  - Single-tap on tiles in HyperOS mode toggles controls directly; long-press opens the custom detail sheet.
-- **SmartIsland / Dynamic Island Coexistence Fix:**
-  - Top-edge gesture triggers are split into **Left (37%)** and **Right (37%)** strips, leaving the center notch area pass-through so **SmartIsland** taps never conflict.
-  - `handleSystemUi()` only takes over Stock SystemUI shade within `1200ms` of an actual downward drag on the edge trigger — preventing incoming heads-up notifications from auto-opening the Control Panel even when SmartIsland is turned OFF.
-- **Auto Hardware Cleanup:**
-  - Automatically hides the **NFC** tile on phones without NFC hardware (`FEATURE_NFC` + `NfcAdapter` check).
-- **Mobile Data Quick Switch:**
-  - Tries direct toggle where permitted by Android, and on locked non-root Android 11 opens the exact SIM / Mobile Network switch screen (`ACTION_DATA_ROAMING_SETTINGS` / `ACTION_DATA_USAGE_SETTINGS`) instead of Carrier Operator search.
+An open-source, **Shizuku-free** edition of **HyperCC** (HyperOS + AOSP Control Center & Notifications overlay) paired with **SmartIsland** and **Launcher-iOS**, tuned for **non-root Android 11+ phones** (verified on **Infinix HOT 10S / X689 Stock ROM**, locked bootloader) without triggering banking or UPI payment apps.
 
 ---
 
-## Companion Open-Source Setup Kit (Included in Releases & `setup-kit/`)
+## Why This Exists?
 
-Along with `HyperCC.apk`, this repository's Releases / `setup-kit/` archive your complete **non-root iOS/HyperOS Android 11+ setup**:
-- `HyperCC.apk` (`v2.7` Shizuku-free build)
-- `SmartIsland-v7.6.0.apk` (Dynamic Island overlay)
-- `Launcher-iOS.apk` (iOS-style Home Launcher + Glass Dock)
-- `Restore-Infinix-iOS-Setup.ps1` / `restore_device_setup.sh` / `debloat_safe.sh` (1-click ADB restore & safe debloat scripts)
-- `iOS18-AppleOS-XTheme-DIY.zth` + iOS 18 wallpapers
+- **No Shizuku Needed (Banking/UPI Safe):** Apps like PhonePe, GPay, BHIM, and Navi stay happy because `moe.shizuku.privileged.api` is never used. Direct toggles run via Android standard APIs + a one-time `WRITE_SECURE_SETTINGS` ADB grant.
+- **Works Smoothly With or Without SmartIsland:**
+  - Top-edge swipe trigger is split into **Left (37%)** and **Right (37%)** strips, leaving the center notch area pass-through so **SmartIsland** taps work cleanly.
+  - `handleSystemUi()` only intercepts Stock shade within `1200ms` of a real downward swipe on the trigger — so heads-up notifications never auto-open the Control Center even if you turn SmartIsland OFF.
+- **Working Vertical Sliders & 1-Tap Tiles in HyperOS Mode:**
+  - Smooth Brightness & Media Volume vertical sliders (panel stays open while dragging).
+  - Direct 1-tap toggles for Wi-Fi, Bluetooth, Battery Saver, Location, Dark Theme, Flashlight, Auto-rotate, DND, Sound Mode, Color Inversion, Screenshot, Lock Screen, and Power Menu.
+- **Smart Hardware Filtering:** Automatically hides **NFC** on phones without NFC hardware, and opens the SIM / Mobile Network toggle screen cleanly on Mobile Data tap.
 
 ---
 
-## One-Time ADB Setup (No Root Required)
+## Quick Downloads (`v2.7` Release)
 
-After installing `HyperCC.apk` on your Android 11+ phone:
+Go to [**Releases → v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7):
+- **`HyperCC.apk`** — Shizuku-free Control Center + Notifications overlay
+- **`SmartIsland-v7.6.0.apk`** — Dynamic Island pill overlay
+- **`Launcher-iOS.apk`** — iOS-style Home Launcher + Glass Dock
+- **`OpenSource_Apps_Complete_Kit.zip`** — Complete 1-click Windows PC restore pack (includes all 3 APKs, ADB restore scripts, safe debloat script, DIY XTheme, and wallpapers)
 
-1. Enable **Developer Options → USB Debugging** on your phone and connect via USB.
-2. Run these ADB commands from your PC:
+---
+
+## Complete Setup Guide (Step-by-Step)
+
+### Method 1: 1-Click Setup Using Windows PC (Easiest)
+
+1. Download **`OpenSource_Apps_Complete_Kit.zip`** from [**Releases v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7) and extract it to a folder.
+2. On your Android phone:
+   - Open **Settings → My Phone → tap Build Number 7 times** to unlock Developer Options.
+   - Go to **Settings → System → Developer Options → enable USB Debugging**.
+   - *(On some phones like Xiaomi/Infinix/Tecno, also enable **USB Debugging (Security Settings)** if visible.)*
+3. Connect your phone to the PC via USB cable (select **File Transfer / MTP** mode and tap **Allow** on the USB Debugging prompt).
+4. Inside the extracted folder, double-click **`Restore-Setup.bat`** (or run `Restore-Infinix-iOS-Setup.ps1` in PowerShell).
+5. Once complete, disconnect USB and enjoy! *(Permissions stay saved even after reboot.)*
+
+---
+
+### Method 2: Manual Step-by-Step Setup (Any Non-Root Android 11+ Phone)
+
+#### Step 1: Install the APKs
+Download from [**Releases v2.7**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.7) and install on your phone:
+1. **`HyperCC.apk`** *(Mandatory — Control Center & Notifications)*
+2. **`SmartIsland-v7.6.0.apk`** *(Optional — Dynamic Island pill)*
+3. **`Launcher-iOS.apk`** *(Optional — iOS Home Screen & Dock)*
+
+#### Step 2: Grant One-Time ADB Permissions (PC + Platform-Tools)
+Connect your phone with **USB Debugging ON** and run these ADB commands once:
 
 ```bash
+# 1. Core Shizuku-free permissions for HyperCC
 adb shell pm grant com.example.hypercc android.permission.WRITE_SECURE_SETTINGS
 adb shell pm grant com.example.hypercc android.permission.ACCESS_FINE_LOCATION
 adb shell appops set com.example.hypercc WRITE_SETTINGS allow
@@ -53,23 +65,50 @@ adb shell appops set com.example.hypercc RUN_ANY_IN_BACKGROUND allow
 adb shell cmd notification allow_listener com.example.hypercc/com.example.hypercc.HyperNotificationListener
 adb shell cmd notification allow_dnd com.example.hypercc
 adb shell dumpsys deviceidle whitelist +com.example.hypercc
+
+# 2. (Optional) If using SmartIsland
+adb shell pm grant com.agupta07505.smartisland android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set com.agupta07505.smartisland SYSTEM_ALERT_WINDOW allow
+adb shell cmd notification allow_listener com.agupta07505.smartisland/com.agupta07505.smartisland.service.SmartIslandNotificationListenerService
+adb shell dumpsys deviceidle whitelist +com.agupta07505.smartisland
+
+# 3. (Optional) Bind BOTH Accessibility services together without overriding each other
+adb shell settings put secure enabled_accessibility_services com.agupta07505.smartisland/com.agupta07505.smartisland.service.SmartIslandOverlayService:com.example.hypercc/com.example.hypercc.ControlCenterService
+adb shell settings put secure accessibility_enabled 1
 ```
 
-3. Open **HyperCC** → Enable **Accessibility Service** (and optionally select **HyperOS** under *Control Center style*).
-4. Disconnect USB — `WRITE_SECURE_SETTINGS` persists across reboots cleanly with zero Shizuku or root!
+> **Android 13 / 14 / 15 Note:** If Accessibility or Notification toggle is greyed out during manual setup:
+> Go to **Settings → Apps → HyperCC → ⋮ (top-right menu) → Allow restricted settings**.
 
-*(If you also install **SmartIsland**, avoid clobbering Accessibility services by enabling both in Settings → Accessibility.)*
+#### Step 3: App Settings Checklist (On Phone)
+1. Open **HyperCC**:
+   - Turn ON **Enable HyperCC**
+   - Under **Control Center style**, select **HyperOS** (or AOSP if preferred)
+   - Keep **Swipe area height** on **Normal** or **Large** (Large works best on notched displays)
+   - Verify all 5 setup rows (**Accessibility service**, **Notification access**, **Modify system settings**, **Do Not Disturb access**, **Secure settings (ADB)**) show checkmarks.
+2. *(If using Launcher-iOS + SmartIsland)*:
+   - Set **Launcher-iOS** as your **Default Home app** (**Settings → Apps → Default apps → Home app**).
+   - Long-press Home Screen → **Settings → Dynamic Island → turn OFF `Island aktif`** so there is no duplicate pill overlapping SmartIsland.
+   - **Important for Infinix / Transsion Android 11 users:** Do **NOT** disable the stock `com.transsion.XOSLauncher` package! On Android 11, Quickstep Recents (`TouchInteractionService`) and Swipe-Up Home Gesture live inside it. Simply set **Launcher-iOS** as default Home instead.
+
+#### Step 4: How to Use Daily
+- **Top-Right corner swipe down:** Opens **HyperOS Control Center** (Wi-Fi, Bluetooth, Flashlight, Battery Saver, Location, Brightness & Media Volume sliders, shortcuts).
+- **Top-Left corner swipe down:** Opens **Notifications shade** (swipe left on any card to dismiss).
+- **Swipe Left / Right inside panel:** Switches between Quick Settings and Notifications.
+- **Long-press any tile:** Opens the detailed info/control sheet.
+- **Tap Center Notch:** Interacts with **SmartIsland** (if enabled) without triggering HyperCC.
 
 ---
 
-## Building from Source
+## Building From Source
 
-- **GitHub Actions:** `.github/workflows/build.yml` builds `app-debug.apk` automatically using JDK 17, Android SDK 34, and Gradle 8.7.
+- **GitHub Actions:** `.github/workflows/build.yml` builds `app-debug.apk` automatically on every push/tag using JDK 17, Android SDK 34, and Gradle 8.7.
 - **Windows Local Build:** Run `build.bat` (or `powershell -ExecutionPolicy Bypass -File .\build.ps1`).
 
 ---
 
-## Credits
+## Credits & Special Mentions
 
-- Original **HyperCC** architecture and UI by the original HyperCC developer.
-- Shizuku-free non-root Android 11+ adaptations, slider/tap fixes, SmartIsland dual-mode edge trigger, NFC hardware filtering, and backup kit integration customized for universal non-root Android 11+ compatibility.
+- **Project Initiator, Customizer & Device Tester:** **[@karauli01king](https://github.com/KarauliKing)**
+- **Original HyperCC Base App:** Original HyperCC open-source developer
+- **Companion Open-Source Apps:** `SmartIsland` (`com.agupta07505.smartisland`) and `Launcher-iOS` (`net.adnan120hz.launcher`)
