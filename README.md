@@ -1,15 +1,20 @@
-# HyperCC Non-Root Android 11+ (Shizuku-Free Edition)
+﻿# HyperCC Non-Root Android 11+ (Shizuku-Free Edition)
 
 > **Project Curated, Tested & Maintained by [@karauli01king](https://github.com/KarauliKing)**
 > *(Original HyperCC app architecture credit goes to the original HyperCC developer.)*
 
-An open-source, **Shizuku-free** edition of **HyperCC** (HyperOS + AOSP Control Center & Notifications overlay) paired with **SmartIsland** and **Launcher-iOS**, tuned for **non-root Android 11+ phones** (verified on **Infinix HOT 10S / X689 Stock ROM**, locked bootloader) without triggering banking or UPI payment apps.
+An open-source, **Shizuku-free** edition of **HyperCC** (HyperOS + AOSP Control Center & Notifications overlay) paired with our **custom SmartIsland** (`Sync + Clear + History`) and **Launcher-iOS**, tuned for **non-root Android 11+ phones** (verified on **Infinix HOT 10S / X689** & **Realme Narzo 30A / RMX2193** Stock ROMs, locked bootloader) without triggering banking or UPI payment apps.
 
 ---
 
 ## Why This Exists?
 
 - **No Shizuku Needed (Banking/UPI Safe):** Apps like PhonePe, GPay, BHIM, and Navi stay happy because `moe.shizuku.privileged.api` is never used. Direct toggles run via Android standard APIs + a one-time `WRITE_SECURE_SETTINGS` ADB grant.
+- **Custom SmartIsland (`SmartIsland.apk` — Notification Sync, `✕` Clear & History Tab):**
+  - **Dual Notification Sync:** Notifications stay visible in **both** SmartIsland and the System / HyperCC Notification Center (`hideFromNotificationShade = false` by default).
+  - **Right-Side `✕` Dismiss Button:** Expanded SmartIsland notifications include a dedicated right-side **`✕`** close button that clears the alert from **both** SmartIsland and the Notification Shade in one tap.
+  - **Default-ON Notification History & History Tab:** Automatically logs all incoming notifications (calls, messages, apps) with a dedicated **History** tab inside the SmartIsland app (normal SmartIsland app UI, not shown in the floating pill).
+  - Modified GPL-3.0 source files and upstream `LICENSE` are included in [`smartisland-custom/`](smartisland-custom/).
 - **Works Smoothly With or Without SmartIsland:**
   - Top-edge swipe trigger is split into **Left (37%)** and **Right (37%)** strips, leaving the center notch area pass-through so **SmartIsland** taps work cleanly.
   - `handleSystemUi()` only intercepts Stock shade within `1200ms` of a real downward swipe on the trigger — so heads-up notifications never auto-open the Control Center even if you turn SmartIsland OFF.
@@ -20,12 +25,12 @@ An open-source, **Shizuku-free** edition of **HyperCC** (HyperOS + AOSP Control 
 
 ---
 
-## Quick Downloads (`v2.8` Release)
+## Quick Downloads (`v2.9` Release)
 
-Go to [**Releases → v2.8 (Latest)**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8):
+Go to [**Releases → v2.9 (Latest)**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.9):
 - **`HyperCC.apk`** — Shizuku-free Control Center + Notifications overlay
-- **`SmartIsland-v7.6.0.apk`** — Dynamic Island pill overlay
-- **`Launcher-iOS.apk`** — Full-English iOS Home Launcher (System/Custom Wallpaper, 6 iOS Widgets with 12h AM/PM & 24h Clock, Live Analog Clock Icon, Direct Long-Press Drag & Multi-Page `+ Page`, Left-Side App Search, `@karauli01king` Settings credit)
+- **`SmartIsland.apk`** — Custom Dynamic Island pill (Notification Center sync, right-side `✕` dismiss for both Island & Shade, default-ON `History` tab)
+- **`Launcher-iOS.apk`** — Full-English iOS Home Launcher (System/Custom Wallpaper, 6 iOS Widgets with 12h AM/PM & 24h Clock, Live Analog Clock Icon, Direct Long-Press Drag & Multi-Page `+ Page`, App Info & Uninstall, Left-Side App Search, `@karauli01king` Settings credit)
 - **`OpenSource_Apps_Complete_Kit.zip`** — Complete 1-click Windows PC restore pack (includes all 3 APKs, ADB restore scripts, safe debloat script, DIY XTheme, and wallpapers)
 
 ---
@@ -34,13 +39,13 @@ Go to [**Releases → v2.8 (Latest)**](https://github.com/KarauliKing/HyperCC-No
 
 ### Method 1: 1-Click Setup Using Windows PC (Easiest)
 
-1. Download **`OpenSource_Apps_Complete_Kit.zip`** from [**Releases v2.8**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8) and extract it to a folder.
+1. Download **`OpenSource_Apps_Complete_Kit.zip`** from [**Releases v2.9**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.9) and extract it to a folder.
 2. On your Android phone:
    - Open **Settings → My Phone → tap Build Number 7 times** to unlock Developer Options.
    - Go to **Settings → System → Developer Options → enable USB Debugging**.
    - *(On some phones like Xiaomi/Infinix/Tecno, also enable **USB Debugging (Security Settings)** if visible.)*
 3. Connect your phone to the PC via USB cable (select **File Transfer / MTP** mode and tap **Allow** on the USB Debugging prompt).
-4. Inside the extracted folder, double-click **`Restore-Setup.bat`** (or run `Restore-Infinix-iOS-Setup.ps1` in PowerShell).
+4. Inside the extracted folder, double-click **`Restore-Setup.bat`** (or run `Restore-Infinix-iOS-Setup.ps1` in PowerShell). On non-Infinix devices (e.g. Realme / Xiaomi / AOSP), run `.\Restore-Infinix-iOS-Setup.ps1 -SkipDebloat -SkipTheme`.
 5. Once complete, disconnect USB and enjoy! *(Permissions stay saved even after reboot.)*
 
 ---
@@ -48,9 +53,9 @@ Go to [**Releases → v2.8 (Latest)**](https://github.com/KarauliKing/HyperCC-No
 ### Method 2: Manual Step-by-Step Setup (Any Non-Root Android 11+ Phone)
 
 #### Step 1: Install the APKs
-Download from [**Releases v2.8**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.8) and install on your phone:
+Download from [**Releases v2.9**](https://github.com/KarauliKing/HyperCC-Non-Root-Android-11-/releases/tag/v2.9) and install on your phone:
 1. **`HyperCC.apk`** *(Mandatory — Control Center & Notifications)*
-2. **`SmartIsland-v7.6.0.apk`** *(Optional — Dynamic Island pill)*
+2. **`SmartIsland.apk`** *(Optional — Custom Dynamic Island pill with Sync, `✕` Clear & History)*
 3. **`Launcher-iOS.apk`** *(Optional — Full-English iOS Launcher with Custom Wallpaper, 6 iOS Widgets, Live Clock Icon, Direct Drag & Multi-Page Home)*
 
 #### Step 2: Grant One-Time ADB Permissions (PC + Platform-Tools)
@@ -116,3 +121,4 @@ adb shell settings put secure accessibility_enabled 1
 - **Project Initiator, Customizer & Device Tester:** **[@karauli01king](https://github.com/KarauliKing)**
 - **Original HyperCC Base App:** Original HyperCC open-source developer
 - **Companion Open-Source Apps:** `SmartIsland` (`com.agupta07505.smartisland`) and `Launcher-iOS` (`net.adnan120hz.launcher`)
+

@@ -1,10 +1,19 @@
-HyperCC 2.6
+HyperCC Non-Root Android 11+ & iOS Kit — Release Notes
 
-- Reworked the HyperOS preview to follow the live panel layout and saved tile order.
-- Matched media card, brightness slider and media-volume slider heights at 184dp; preview slider widths now match the live layout.
-- Preview media artwork and transport controls now use the same sizing and spacing as the live media card.
-- Wi-Fi main tile displays the connected SSID when Android permits access to it.
-- HyperOS tile taps continue to open HyperCC-owned details instead of stock Android Settings pages.
-- Full-screen HyperOS quick panel remains edge-to-edge with status/navigation insets and scrollable shortcuts.
+v2.9 (Custom SmartIsland Sync + History + 2-Device Verified)
+- Custom SmartIsland.apk build:
+  - Fixed notification sync so alerts remain visible in both SmartIsland and System/HyperCC Notification Center (hideFromNotificationShade defaults to false).
+  - Added right-side Dismiss (✕) action button in expanded SmartIsland notifications to clear from both SmartIsland and Notification Shade together.
+  - Enabled Notification History by default (with 120s duplicate guard) and added a dedicated History tab inside the SmartIsland app UI.
+  - Modified GPL-3.0 source files + LICENSE published in smartisland-custom/.
+- Verified end-to-end on two Android 11 non-root devices:
+  - Infinix HOT 10S (X689)
+  - Realme Narzo 30A (RMX2193, via -SkipDebloat -SkipTheme)
+- Updated Restore-Infinix-iOS-Setup.ps1, RESTORE_GUIDE.md, restore_device_setup.sh, and OpenSource_Apps_Complete_Kit.zip to bundle SmartIsland.apk cleanly.
 
-Wi-Fi notes: Android 10+ prevents ordinary apps from enabling or disabling Wi-Fi directly. HyperCC requires Shizuku shell access for direct in-panel Wi-Fi switching. Nearby scan results depend on Android Nearby Wi-Fi / Location permissions and system Location state.
+v2.8 (Full-English iOS Launcher + HyperCC Shizuku-Free Kit)
+- Full-English Launcher-iOS.apk with Custom Wallpaper, 6 built-in iOS Widgets (12h AM/PM & 24h Clock), live ticking Clock icon, direct long-press & drag moving across pages, + Page support, App Info & compact Uninstall actions, Left-Side App Search, and @karauli01king Settings credit.
+
+HyperCC 2.7 / 2.6
+- Shizuku-free Control Center + Notifications overlay via WRITE_SECURE_SETTINGS & AccessibilityService.
+- Left/Right 37% top-edge trigger zones with center-notch pass-through for SmartIsland, Mobile Data switch shortcut, and automatic NFC tile hiding on non-NFC phones.

@@ -6,7 +6,7 @@ Is folder me aapke phone ka **100% Shizuku-free open-source iOS + HyperOS setup 
 
 ## Folder Contents
 - `HyperCC.apk` — System-wide **HyperOS/iOS style Control Center** & **Notifications** overlay (`com.example.hypercc`, custom Shizuku-free build `v2.7`: working Brightness/Volume sliders, direct Wi-Fi/Bluetooth/Battery Saver/Location/Dark Theme/Invert toggles via `WRITE_SECURE_SETTINGS`, SmartIsland ON/OFF center-notch pass-through, NFC auto-hidden on non-NFC devices, Mobile Data switch shortcut)
-- `SmartIsland-v7.6.0.apk` — Dynamic Island notch overlay (`com.agupta07505.smartisland`)
+- `SmartIsland.apk` — Custom **Dynamic Island** notch overlay (`com.agupta07505.smartisland`, synced with system Notification Center so alerts show in both places, right-side `✕` button clears notifications from both Island & Shade, built-in **Notification History** tab enabled by default)
 - `Launcher-iOS.apk` — Patched iOS style Home Screen, glass dock, Left-Side App Search (`net.adnan120hz.launcher`, **Custom Wallpaper + 6 Built-in iOS Widgets** with **12h AM/PM & 24h Clock**, **Live Ticking iOS Clock App Icon**, **Direct Long-Press & Drag App Moving**, **Move to Page 1/2/+ New Page**, aur **`+ Page` Multi-Page Management**)
 - `iOS18-AppleOS-XTheme-DIY.zth`, `ios18_home_wallpaper.jpg`, `ios18_lock_wallpaper.jpg` — Custom DIY XTheme aur iOS 18 wallpapers
 - `hypercc_prefs.xml`, `launcher_prefs.xml` — HyperCC (`HyperOS` style + `Large` 72dp edge) aur Launcher-iOS (`SYSTEM` wallpaper + duplicate notch OFF) saved settings
@@ -21,7 +21,7 @@ Is folder me aapke phone ka **100% Shizuku-free open-source iOS + HyperOS setup 
    ```powershell
    powershell -ExecutionPolicy Bypass -File ".\Restore-Infinix-iOS-Setup.ps1"
    ```
-   *(Agar XOS debloat skip karna ho — jaise Infinix ke alawa kisi aur brand ka phone ho — to `-SkipDebloat -SkipTheme` flags ke saath chalayein.)*
+   *(Tested on **Infinix HOT 10S / X689** and **Realme Narzo 30A / RMX2193** Android 11. Agar XOS debloat skip karna ho — jaise Realme ya kisi non-Infinix phone par — to `-SkipDebloat -SkipTheme` flags ke saath chalayein.)*
 4. Setup ke baad phone par bas 2 quick checks:
    - **`Launcher-iOS`**: Full English UI! Onboarding skip karke **Home par long-press > Launcher Settings > Dynamic Island > `Island active` OFF** kar dein (taaki notch par sirf **Smart Island** rahe). Yahin se **Home Wallpaper**, **iOS Widgets (Clock 12h AM/PM / 24h, Calendar, Battery, Music, Photos, Status)**, **➕ Add New Home Page**, aur **Reset Home** bhi control kar sakte hain.
    - **Left-Side App Search & Multi-Page Home**: Default screen **Home Page 1** rahegi. **Right swipe** karne par left side **App Search / App Library** khulta hai; **Left swipe** se Page 2 / Naye Pages par ja sakte hain.

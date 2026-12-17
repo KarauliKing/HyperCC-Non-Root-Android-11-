@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Restores permissions, listeners, accessibility overlays, default launcher, and gesture navigation on Infinix X689 (Android 11)
 
-# 1. Smart Island v7.6.0 permissions & listeners
+# 1. Smart Island (Custom Sync + History Edition) permissions & listeners
 pm grant com.agupta07505.smartisland android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true
 pm grant com.agupta07505.smartisland android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
 pm grant com.agupta07505.smartisland android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true

@@ -51,7 +51,7 @@ if (-not $SkipDebloat) {
 
 Write-Host "`n[2/5] Installing Open-Source APKs..." -ForegroundColor Cyan
 $apks = @(
-    "SmartIsland-v7.6.0.apk",
+    "SmartIsland.apk",
     "Launcher-iOS.apk",
     "HyperCC.apk"
 )
