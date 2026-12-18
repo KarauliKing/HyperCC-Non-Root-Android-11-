@@ -2,5 +2,6 @@
 <map>
     <int name="tile_shape" value="1" />
     <int name="panel_style" value="1" />
-    <int name="trigger_level" value="2" />
+    <int name="trigger_level" value="0" />
+    <int name="trigger_level_v2" value="0" />
 </map>

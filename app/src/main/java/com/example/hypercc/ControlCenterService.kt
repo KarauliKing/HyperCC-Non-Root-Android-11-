@@ -54,6 +54,8 @@ class ControlCenterService : AccessibilityService() {
     private var shot: Bitmap? = null
     private var shotAt = 0L
     private var shotReq = 0L
+    private var pendingBackdropConsumer: ((Bitmap) -> Unit)? = null
+    private val bgExec = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var lastTakeOver = 0L
     private var lastDownKind = QS
     private var lastDownAt = 0L
@@ -63,7 +65,7 @@ class ControlCenterService : AccessibilityService() {
         main.post {
             when (key) {
                 "enabled" -> applyEnabled()
-                "trigger_level" -> if (prefs.enabled) installTrigger()
+                "trigger_level", "trigger_level_v2" -> if (prefs.enabled) installTrigger()
                 "disable_stock_qs", "disable_stock_shade", "disable_system_shade" -> ShizukuHelper.applyStock()
             }
         }
@@ -161,20 +163,50 @@ class ControlCenterService : AccessibilityService() {
 
     private fun captureBackdrop(done: (() -> Unit)? = null) {
         val now = SystemClock.uptimeMillis()
-        if (Build.VERSION.SDK_INT < 31 || prefs.blur <= 0 || now - shotReq < 700) { done?.invoke(); return }
+        if (Build.VERSION.SDK_INT < 30 || prefs.blur <= 0 || now - shotReq < 450) { done?.invoke(); return }
         shotReq = now
         val ok = runCatching {
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            takeScreenshot(Display.DEFAULT_DISPLAY, bgExec, object : TakeScreenshotCallback {
                 override fun onSuccess(r: ScreenshotResult) {
                     val buf = r.hardwareBuffer
-                    val bmp = runCatching { Bitmap.wrapHardwareBuffer(buf, r.colorSpace) }.getOrNull()
+                    val raw = runCatching { Bitmap.wrapHardwareBuffer(buf, r.colorSpace) }.getOrNull()
                     buf.close()
-                    shot?.let { runCatching { it.recycle() } }
-                    shot = bmp
-                    shotAt = SystemClock.uptimeMillis()
-                    done?.invoke()
+                    var readyBmp: Bitmap? = null
+                    if (raw != null) {
+                        readyBmp = if (Build.VERSION.SDK_INT >= 31) {
+                            raw
+                        } else {
+                            // Android 11 (API 30): convert hardware bitmap to scaled software bitmap for silky multi-pass StackBlur.
+                            runCatching {
+                                val soft = raw.copy(Bitmap.Config.ARGB_8888, false)
+                                raw.recycle()
+                                if (soft != null) {
+                                    val w = (soft.width / 4).coerceIn(180, 300)
+                                    val h = (soft.height / 4).coerceIn(320, 600)
+                                    val scaled = Bitmap.createScaledBitmap(soft, w, h, true)
+                                    if (scaled !== soft) soft.recycle()
+                                    scaled
+                                } else null
+                            }.getOrNull()
+                        }
+                    }
+                    main.post {
+                        if (readyBmp != null) {
+                            val consumer = pendingBackdropConsumer
+                            val activeHost = host
+                            if (consumer != null && activeHost != null) {
+                                pendingBackdropConsumer = null
+                                consumer(readyBmp)
+                            } else {
+                                shot?.let { runCatching { it.recycle() } }
+                                shot = readyBmp
+                                shotAt = SystemClock.uptimeMillis()
+                            }
+                        }
+                        done?.invoke()
+                    }
                 }
-                override fun onFailure(errorCode: Int) { done?.invoke() }
+                override fun onFailure(errorCode: Int) { main.post { done?.invoke() } }
             })
         }.isSuccess
         if (!ok) done?.invoke()
@@ -198,6 +230,8 @@ class ControlCenterService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        pendingBackdropConsumer = null
+        bgExec.shutdownNow()
         if (::prefs.isInitialized) prefs.unlisten(prefListener)
         if (::tiles.isInitialized) tiles.stop()
         closePanel(false)
@@ -214,10 +248,10 @@ class ControlCenterService : AccessibilityService() {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         val status = if (id > 0) resources.getDimensionPixelSize(id) else 28.dp
         return when (prefs.triggerSize) {
-            0 -> status                // Kecil: setinggi status bar sahaja
-            2 -> max(status, 72.dp)    // Besar
-            3 -> max(status, 96.dp)    // Sangat besar
-            else -> max(status, 48.dp) // Biasa (lalai)
+            1 -> status + 6.dp         // Compact
+            2 -> max(status, 40.dp)    // Medium
+            3 -> max(status, 54.dp)    // Large
+            else -> status             // Stock: exact status bar height
         }
     }
 
@@ -307,9 +341,13 @@ class ControlCenterService : AccessibilityService() {
     private fun beginPanel(kind: Int, startEditing: Boolean = false): PanelHost? {
         if (!prefs.enabled || isLocked()) return null
         closePanel(false)
-        val h = PanelHost(this, wm, kind, takeBackdrop(), startEditing)
+        val initialBackdrop = if (prefs.blur > 0) takeBackdrop() else { shot?.let { runCatching { it.recycle() } }; shot = null; null }
+        val h = PanelHost(this, wm, kind, initialBackdrop, startEditing)
         if (!h.attach()) return null
         host = h
+        pendingBackdropConsumer = if (initialBackdrop == null && prefs.blur > 0) { bmp ->
+            if (host === h) h.applyBackdrop(bmp) else runCatching { bmp.recycle() }
+        } else null
         shownAt = SystemClock.uptimeMillis()
         if (prefs.takeover) {
             // Jika shade sistem sempat terbuka dalam gerak yang sama, tutup semula.
@@ -337,7 +375,10 @@ class ControlCenterService : AccessibilityService() {
     }
 
     fun onPanelClosed(h: PanelHost) {
-        if (host === h) host = null
+        if (host === h) {
+            host = null
+            pendingBackdropConsumer = null
+        }
     }
 
     // ---------- Tindakan ----------

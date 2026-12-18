@@ -17,29 +17,51 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
 import kotlin.math.abs
 
-/** Kad notifikasi yang boleh di-swipe ke tepi untuk dibuang. */
-class SwipeCard(ctx: Context, private val canDismiss: Boolean, private val onDismiss: () -> Unit) : LinearLayout(ctx) {
+/** Kad notifikasi: swipe kiri untuk padam, swipe kanan untuk buka pilihan Clear & Notification Settings. */
+class SwipeCard(
+    ctx: Context,
+    private val canDismiss: Boolean,
+    private val revealWidthPx: Float,
+    private val onRevealChange: (Float) -> Unit,
+    private val onRevealOpened: (SwipeCard) -> Unit,
+    private val onDismiss: () -> Unit
+) : LinearLayout(ctx) {
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
+    private var startTranslationX = 0f
     private var swiping = false
     private var tracker: VelocityTracker? = null
+    var revealed = false
+        private set
+
+    fun closeReveal() {
+        if (!revealed && translationX == 0f) return
+        revealed = false
+        animate().translationX(0f).alpha(1f).setDuration(180)
+            .setUpdateListener { onRevealChange((translationX / revealWidthPx).coerceIn(0f, 1f)) }
+            .start()
+    }
 
     private fun isHorizontalDrag(e: MotionEvent): Boolean {
         val dx = e.rawX - downX
         val dy = e.rawY - downY
-        return abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.5f
+        return abs(dx) > slop * 1.4f && abs(dx) > abs(dy) * 1.35f
     }
 
     private fun begin(e: MotionEvent) {
         swiping = true
         isPressed = false
+        startTranslationX = translationX
         parent?.requestDisallowInterceptTouchEvent(true)
         tracker?.recycle()
         tracker = VelocityTracker.obtain()
@@ -62,10 +84,19 @@ class SwipeCard(ctx: Context, private val canDismiss: Boolean, private val onDis
         tracker?.addMovement(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                var dx = e.rawX - downX
-                if (!canDismiss) dx *= 0.2f
-                translationX = dx
-                alpha = 1f - (abs(dx) / (width * 1.2f)).coerceIn(0f, 0.7f)
+                var target = startTranslationX + (e.rawX - downX)
+                if (target < 0f && !canDismiss) target *= 0.2f
+                if (target > revealWidthPx + 24.dpf) {
+                    target = revealWidthPx + 24.dpf + (target - revealWidthPx - 24.dpf) * 0.25f
+                }
+                translationX = target
+                if (target < 0f) {
+                    alpha = 1f - (abs(target) / (width * 1.2f)).coerceIn(0f, 0.7f)
+                    onRevealChange(0f)
+                } else {
+                    alpha = 1f
+                    onRevealChange((target / revealWidthPx).coerceIn(0f, 1f))
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finish(e.actionMasked == MotionEvent.ACTION_UP)
         }
@@ -78,29 +109,45 @@ class SwipeCard(ctx: Context, private val canDismiss: Boolean, private val onDis
         tracker?.recycle(); tracker = null
         swiping = false
         val dx = translationX
-        val flung = abs(vx) > 900.dp && vx * dx > 0
-        if (up && canDismiss && (abs(dx) > width * 0.38f || flung)) {
-            val dir = if (dx >= 0) 1 else -1
-            animate().translationX(dir * width.toFloat()).alpha(0f).setDuration(160).withEndAction {
+        if (up && dx < 0f && canDismiss && (abs(dx) > width * 0.32f || vx < -750.dp)) {
+            revealed = false
+            onRevealChange(0f)
+            animate().translationX(-width.toFloat()).alpha(0f).setDuration(160).withEndAction {
                 visibility = View.GONE
                 onDismiss()
             }.start()
+        } else if (up && dx > 0f && (dx >= revealWidthPx * 0.45f || vx > 550.dp)) {
+            revealed = true
+            onRevealOpened(this)
+            animate().translationX(revealWidthPx).alpha(1f).setDuration(180)
+                .setUpdateListener { onRevealChange((translationX / revealWidthPx).coerceIn(0f, 1f)) }
+                .start()
         } else {
-            animate().translationX(0f).alpha(1f).setDuration(200).start()
+            revealed = false
+            animate().translationX(0f).alpha(1f).setDuration(200)
+                .setUpdateListener { onRevealChange((translationX / revealWidthPx).coerceIn(0f, 1f)) }
+                .start()
         }
     }
 }
 
 /**
- * Senarai notifikasi sebenar. Kad dikumpul dengan sudut bulat besar di hujung dan kecil di tengah (gaya Android 16),
- * boleh di-tap untuk buka, swipe untuk buang, expand untuk teks penuh, dan dikemas kini secara langsung.
+ * Senarai notifikasi sebenar:
+ *  - Swipe kiri pada kad = padam notifikasi.
+ *  - Swipe kanan pada kad = buka butang Clear dan Settings (tetapan notifikasi aplikasi).
  */
-class NotificationsUi(private val svc: ControlCenterService, private val pal: Palette) {
+class NotificationsUi(
+    private val svc: ControlCenterService,
+    private val pal: Palette,
+    private val prefs: Prefs = Prefs(svc),
+    private val onSwitchToQs: (() -> Unit)? = null
+) {
 
     val listView = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
     val header: View
     private val subtitle: TextView
     private val clearBtn: TextView
+    private var openRevealCard: SwipeCard? = null
 
     private val onChanged: () -> Unit = { refresh() }
     private val pm = svc.packageManager
@@ -126,6 +173,15 @@ class NotificationsUi(private val svc: ControlCenterService, private val pal: Pa
             setPadding(8.dp, 4.dp, 4.dp, 14.dp)
             addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
             addView(clearBtn)
+            if (onSwitchToQs != null) {
+                addView(ImageView(svc).apply {
+                    setPadding(10.dp, 10.dp, 10.dp, 10.dp)
+                    setImageDrawable(svc.tinted(R.drawable.ic_bolt, pal.onSurface))
+                    background = rippleBg(pal.high, 21.dpf, withAlpha(pal.onSurface, .14f))
+                    contentDescription = "Open Control Center"
+                    setOnClickListener { onSwitchToQs.invoke() }
+                }, LinearLayout.LayoutParams(42.dp, 42.dp).apply { marginStart = 8.dp })
+            }
         }
     }
 
@@ -213,11 +269,20 @@ class NotificationsUi(private val svc: ControlCenterService, private val pal: Pa
         val col = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 44.dp, 0, 44.dp)
+            setPadding(0, 36.dp, 0, 36.dp)
         }
-        col.addView(ImageView(svc).apply { setImageDrawable(svc.tinted(R.drawable.ic_notifications, withAlpha(pal.onVariant, .6f))) },
-            LinearLayout.LayoutParams(44.dp, 44.dp))
-        col.addView(svc.text("No notifications", 16f, pal.onVariant).apply { setPadding(0, 12.dp, 0, 0) })
+        if (prefs.lottieAnimations) {
+            val lottie = LottieAnimationView(svc).apply {
+                setAnimation(R.raw.lottie_notifications_empty)
+                repeatCount = LottieDrawable.INFINITE
+                playAnimation()
+            }
+            col.addView(lottie, LinearLayout.LayoutParams(86.dp, 86.dp))
+        } else {
+            col.addView(ImageView(svc).apply { setImageDrawable(svc.tinted(R.drawable.ic_notifications, withAlpha(pal.onVariant, .6f))) },
+                LinearLayout.LayoutParams(44.dp, 44.dp))
+        }
+        col.addView(svc.text("No notifications", 16f, pal.onVariant).apply { setPadding(0, 8.dp, 0, 0) })
         return col
     }
 
@@ -287,10 +352,63 @@ class NotificationsUi(private val svc: ControlCenterService, private val pal: Pa
         val top = if (index == 0) bigR else smallR
         val bottom = if (index == total - 1) bigR else smallR
 
-        val card = SwipeCard(svc, dismissable) { HyperNotificationListener.dismiss(key) }.apply {
+        val rowContainer = FrameLayout(svc).apply {
+            clipToPadding = false
+            clipChildren = false
+        }
+        val revealWidthPx = 112.dpf
+        val tray = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(4.dp, 0, 4.dp, 0)
+            alpha = 0f
+            visibility = View.INVISIBLE
+        }
+        if (dismissable) {
+            tray.addView(ImageView(svc).apply {
+                setPadding(12.dp, 12.dp, 12.dp, 12.dp)
+                setImageDrawable(svc.tinted(R.drawable.ic_clear_all, Color.WHITE))
+                background = rippleBg(0xFFD93025.toInt(), 24.dpf, withAlpha(Color.WHITE, .2f))
+                contentDescription = "Clear notification"
+                setOnClickListener { HyperNotificationListener.dismiss(key) }
+            }, LinearLayout.LayoutParams(48.dp, 48.dp).apply { marginEnd = 8.dp })
+        }
+        tray.addView(ImageView(svc).apply {
+            setPadding(12.dp, 12.dp, 12.dp, 12.dp)
+            setImageDrawable(svc.tinted(R.drawable.ic_settings, pal.onPrimaryContainer))
+            background = rippleBg(pal.primaryContainer, 24.dpf, withAlpha(pal.onPrimaryContainer, .16f))
+            contentDescription = "Notification settings"
+            setOnClickListener {
+                svc.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg))
+            }
+        }, LinearLayout.LayoutParams(48.dp, 48.dp))
+        rowContainer.addView(tray, FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
+
+        val cardFill = if (prefs.blur > 0) {
+            val frac = ((prefs.opacity - 40).coerceIn(0, 60) / 60f)
+            val cardAlpha = (0.56f + frac * 0.34f).coerceIn(0.56f, 0.90f)
+            val base = if (pal.dark) 0xFF1E2026.toInt() else 0xFFF7F8FB.toInt()
+            withAlpha(base, cardAlpha)
+        } else pal.container
+        val card = SwipeCard(
+            svc,
+            canDismiss = dismissable,
+            revealWidthPx = revealWidthPx,
+            onRevealChange = { frac ->
+                tray.alpha = frac
+                tray.visibility = if (frac > 0.02f) View.VISIBLE else View.INVISIBLE
+            },
+            onRevealOpened = { active ->
+                if (openRevealCard !== active) {
+                    openRevealCard?.closeReveal()
+                    openRevealCard = active
+                }
+            },
+            onDismiss = { HyperNotificationListener.dismiss(key) }
+        ).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp, 12.dp, 16.dp, 14.dp)
-            background = rippleBg(pal.container, top, top, bottom, bottom, withAlpha(pal.onSurface, .10f))
+            background = rippleBg(cardFill, top, top, bottom, bottom, withAlpha(pal.onSurface, .10f))
             isClickable = true
         }
 
@@ -382,8 +500,12 @@ class NotificationsUi(private val svc: ControlCenterService, private val pal: Pa
             }
         }
 
-        // --- Tap / tekan lama ---
+        // --- Tap ---
         card.setOnClickListener {
+            if (card.revealed) {
+                card.closeReveal()
+                return@setOnClickListener
+            }
             val pi = n.contentIntent
             if (pi != null) {
                 svc.sendPending(pi)
@@ -391,11 +513,8 @@ class NotificationsUi(private val svc: ControlCenterService, private val pal: Pa
                 svc.closePanel(true)
             }
         }
-        card.setOnLongClickListener {
-            svc.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg))
-            true
-        }
-        return card
+        rowContainer.addView(card, FrameLayout.LayoutParams(-1, -2))
+        return rowContainer
     }
 
     private fun buildMedia(card: LinearLayout, s: StatusBarNotification, title: String, subtitleText: String) {

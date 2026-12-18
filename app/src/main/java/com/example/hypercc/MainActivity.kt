@@ -17,6 +17,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
+import kotlin.math.roundToInt
 
 /** Skrin tetapan gaya Android 16: kumpulan kad bulat, warna dinamik, pratonton langsung. */
 class MainActivity : Activity() {
@@ -91,8 +94,21 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp, 36.dp, 16.dp, 40.dp)
         }
-        page.addView(text("HyperCC", 36f, pal.onSurface, light = true).apply { setPadding(8.dp, 0, 0, 0) })
-        page.addView(text("Android 16 style shade for your phone", 15f, pal.onVariant).apply { setPadding(8.dp, 6.dp, 0, 18.dp) })
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8.dp, 0, 4.dp, 0)
+        }
+        titleRow.addView(text("HyperCC", 36f, pal.onSurface, light = true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (prefs.lottieAnimations) {
+            titleRow.addView(LottieAnimationView(this).apply {
+                setAnimation(R.raw.lottie_hypercc_header)
+                repeatCount = LottieDrawable.INFINITE
+                playAnimation()
+            }, LinearLayout.LayoutParams(52.dp, 52.dp))
+        }
+        page.addView(titleRow)
+        page.addView(text("Android 11+ Control Center & Notifications", 15f, pal.onVariant).apply { setPadding(8.dp, 6.dp, 0, 18.dp) })
 
         page.addView(group(
             switchRow("Enable HyperCC", "Off = back to normal: system shade returns, no custom panel and no custom notifications",
@@ -119,19 +135,54 @@ class MainActivity : Activity() {
             appearanceRows += segmentRow("Tile shape", listOf("Dynamic", "Pill", "Rounded"), prefs.tileShape) { prefs.tileShape = it; render() }
             appearanceRows += segmentRow("Tile size", listOf("Large", "Small"), if (prefs.tileCols == 4) 1 else 0) { prefs.tileCols = if (it == 1) 4 else 2; render() }
         }
-        appearanceRows += sliderRow("Background blur", prefs.blur / 100f, { "${(it * 100).toInt()}%" }) { prefs.blur = (it * 100).toInt() }
-        appearanceRows += sliderRow("Panel opacity", (prefs.opacity - 50) / 50f, { "${(50 + it * 50).toInt()}%" }) { prefs.opacity = (50 + it * 50).toInt() }
-        page.addView(group(*appearanceRows.toTypedArray()))
-        if (Build.VERSION.SDK_INT < 31) {
-            page.addView(note("Blur and wallpaper colors need Android 12 or newer. Older versions use a darker scrim and the Blue accent."))
+        appearanceRows += switchRow("Lottie animations", "Animated waves & music equalizer from LottieFiles JSON assets", prefs.lottieAnimations) {
+            prefs.lottieAnimations = it; render()
         }
+        page.addView(group(*appearanceRows.toTypedArray()))
+
+        page.addView(label("Blur & Glass Effect"))
+        page.addView(group(
+            sliderRow("Real blur strength", prefs.blur / 100f, { v ->
+                val pct = (v * 100).roundToInt()
+                if (pct <= 0) "Off (No blur)" else "$pct%"
+            }, onRelease = { render() }) { prefs.blur = (it * 100).roundToInt() },
+            sliderRow("Panel opacity", (prefs.opacity - 40) / 60f, { "${(40 + it * 60).roundToInt()}%" },
+                onRelease = { render() }) { prefs.opacity = (40 + it * 60).roundToInt() },
+            note("Works on Android 11+ (0% = No blur effect, 65% = Default frosted blur). Lower opacity lets more blurred background shine through.")
+        ))
+
+        page.addView(label("Panel & Tile Sizes"))
+        val masterScale = ((prefs.topControlsScale + prefs.toggleTilesScale) / 2f).coerceIn(60f, 140f)
+        page.addView(group(
+            sliderRow("Both together (Overall size)", (masterScale - 60f) / 80f, { v ->
+                val pct = (60 + v * 80).roundToInt()
+                if (pct == 100) "100% (Default)" else "$pct%"
+            }, onRelease = { render() }) { x ->
+                val pct = (60 + x * 80).roundToInt().coerceIn(60, 140)
+                prefs.topControlsScale = pct
+                prefs.toggleTilesScale = pct
+            },
+            sliderRow("Wi-Fi, Data, Media, Brightness & Volume size", (prefs.topControlsScale - 60f) / 80f, { v ->
+                val pct = (60 + v * 80).roundToInt()
+                if (pct == 100) "100% (Default)" else "$pct%"
+            }, onRelease = { render() }) { x ->
+                prefs.topControlsScale = (60 + x * 80).roundToInt().coerceIn(60, 140)
+            },
+            sliderRow("Toggle tiles size", (prefs.toggleTilesScale - 60f) / 80f, { v ->
+                val pct = (60 + v * 80).roundToInt()
+                if (pct == 100) "100% (Default)" else "$pct%"
+            }, onRelease = { render() }) { x ->
+                prefs.toggleTilesScale = (60 + x * 80).roundToInt().coerceIn(60, 140)
+            },
+            note("100% is the balanced compact default (drag down to 60% for smaller tiles or up to 140% for larger tiles).")
+        ))
 
         page.addView(label("Gestures"))
         page.addView(group(
             segmentRow("Panels", listOf("Two panels", "One panel"), if (prefs.singlePanel) 1 else 0) { prefs.singlePanel = it == 1; render() },
             switchRow("Swap sides", "Default: left edge = Notifications, right edge = Quick Settings", prefs.swapSides) { prefs.swapSides = it },
-            note("HyperOS mode: swipe left on Quick Settings to open Notifications; swipe right anywhere, including a notification card, to return. Swipe left on a notification card to dismiss it."),
-            segmentRow("Swipe area height", listOf("Small", "Normal", "Large", "XL"), prefs.triggerSize) { prefs.triggerSize = it; render() },
+            note("Opened panel swipes: swipe right on Control Center to open Notifications; swipe left on Notifications header/space to open Control Center. On a notification card: swipe left to clear, swipe right for Clear & App Settings buttons."),
+            segmentRow("Swipe area height", listOf("Stock", "Compact", "Medium", "Large"), prefs.triggerSize) { prefs.triggerSize = it; render() },
             switchRow("Replace system shade", "If the system shade opens anyway, close it so only HyperCC shows (Android 12+)", prefs.takeover) { prefs.takeover = it },
             switchRow("Haptic feedback", "Vibrate lightly when opening the panel and tapping tiles", prefs.haptics) { prefs.haptics = it }
         ))
@@ -187,69 +238,83 @@ class MainActivity : Activity() {
         })
         screen.addView(top)
 
+        val topScale = (prefs.topControlsScale.coerceIn(60, 140) / 100f) * 0.80f
+        val tileScale = (prefs.toggleTilesScale.coerceIn(60, 140) / 100f) * 0.80f
+        fun sTop(base: Number): Int = (base.toFloat() * topScale).roundToInt().coerceAtLeast(1)
+        fun sTile(base: Number): Int = (base.toFloat() * tileScale).roundToInt().coerceAtLeast(1)
+        fun spTop(base: Float): Float = (base * topScale).coerceIn(7.5f, 22f)
+
         val network = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun networkTile(name: String, state: String, icon: Int) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(15.dp, 0, 9.dp, 0)
-            background = rippleBg(0xFF347FF2.toInt(), 25.dpf, 0x33FFFFFF)
+            setPadding(sTop(15).dp, 0, sTop(9).dp, 0)
+            background = rippleBg(0xFF347FF2.toInt(), dpToPx(25f * topScale), 0x33FFFFFF)
             addView(ImageView(this@MainActivity).apply {
                 setImageDrawable(tinted(icon, Color.WHITE))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-            }, LinearLayout.LayoutParams(31.dp, 31.dp))
+            }, LinearLayout.LayoutParams(sTop(31).dp, sTop(31).dp))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(11.dp, 0, 0, 0)
-                addView(text(name, 15f, Color.WHITE, medium = true).apply { maxLines = 1 })
-                addView(text(state, 12f, 0xFFDCE8FF.toInt()).apply { setPadding(0, 3.dp, 0, 0) })
+                setPadding(sTop(11).dp, 0, 0, 0)
+                addView(text(name, spTop(15f), Color.WHITE, medium = true).apply { maxLines = 1 })
+                addView(text(state, spTop(12f), 0xFFDCE8FF.toInt()).apply { setPadding(0, sTop(3).dp, 0, 0) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
+        val netH = sTop(82).dp
         network.addView(networkTile("Airtel Xstream", "Connected", R.drawable.ic_wifi),
-            LinearLayout.LayoutParams(0, 82.dp, 1f).apply { marginEnd = 6.dp })
+            LinearLayout.LayoutParams(0, netH, 1f).apply { marginEnd = sTop(6).dp })
         network.addView(networkTile("Mobile data", "On", R.drawable.ic_data),
-            LinearLayout.LayoutParams(0, 82.dp, 1f).apply { marginStart = 6.dp })
-        screen.addView(network, LinearLayout.LayoutParams(-1, 82.dp).apply { bottomMargin = 14.dp })
+            LinearLayout.LayoutParams(0, netH, 1f).apply { marginStart = sTop(6).dp })
+        screen.addView(network, LinearLayout.LayoutParams(-1, netH).apply { bottomMargin = sTop(14).dp })
 
         // The media tile and both vertical sliders use the exact live-panel height.
         val control = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val cardHeight = 184
+        val cardHeight = sTop(184).coerceIn(104, 270)
+        val sliderWidth = sTop(72).coerceIn(40, 108)
         val media = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(15.dp, 13.dp, 12.dp, 10.dp)
-            background = rounded(0xFF111111.toInt(), 23.dpf)
+            setPadding(sTop(15).dp, sTop(13).dp, sTop(12).dp, sTop(10).dp)
+            background = rounded(0xCC191C22.toInt(), dpToPx(23f * topScale))
             val cover = TextView(this@MainActivity).apply {
                 text = "VISIONS"
-                textSize = 8f
+                textSize = (8f * topScale).coerceIn(5.5f, 11f)
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF68499A.toInt(), 0xFF1F2B59.toInt(), 0xFF12121B.toInt())).apply { cornerRadius = 9.dpf }
+                    intArrayOf(0xFF68499A.toInt(), 0xFF1F2B59.toInt(), 0xFF12121B.toInt())).apply { cornerRadius = dpToPx(9f * topScale) }
             }
-            addView(cover, LinearLayout.LayoutParams(44.dp, 44.dp))
-            addView(text("VISIONS", 14f, Color.WHITE, medium = true).apply { setPadding(0, 11.dp, 0, 0) })
-            addView(text("VALORANT, eaJ & Sa...", 11.5f, 0xFFB6B6B6.toInt()).apply { setPadding(0, 4.dp, 0, 0); maxLines = 1 })
+            addView(cover, LinearLayout.LayoutParams(sTop(44).dp, sTop(44).dp))
+            addView(text("VISIONS", spTop(14f), Color.WHITE, medium = true).apply { setPadding(0, sTop(11).dp, 0, 0) })
+            addView(text("VALORANT, eaJ & Sa...", spTop(11.5f), 0xFFB6B6B6.toInt()).apply { setPadding(0, sTop(4).dp, 0, 0); maxLines = 1 })
             addView(View(this@MainActivity), LinearLayout.LayoutParams(-1, 0, 1f))
             val buttons = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
             listOf(R.drawable.ic_media_previous, R.drawable.ic_media_play, R.drawable.ic_media_next).forEach { res ->
                 buttons.addView(ImageView(this@MainActivity).apply {
                     setImageDrawable(tinted(res, Color.WHITE))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setPadding(5.dp, 4.dp, 5.dp, 4.dp)
-                }, LinearLayout.LayoutParams(0, 36.dp, 1f))
+                    setPadding(sTop(5).dp, sTop(4).dp, sTop(5).dp, sTop(4).dp)
+                }, LinearLayout.LayoutParams(0, sTop(36).dp, 1f))
             }
-            addView(buttons, LinearLayout.LayoutParams(-1, 38.dp).apply { topMargin = 4.dp })
+            addView(buttons, LinearLayout.LayoutParams(-1, sTop(38).dp).apply { topMargin = sTop(4).dp })
         }
-        control.addView(media, LinearLayout.LayoutParams(0, cardHeight.dp, 1f).apply { marginEnd = 7.dp })
-        val brightness = M3VerticalSlider(this, pal, R.drawable.ic_brightness, cardHeight, 72,
-            Color.WHITE, 0xFF111111.toInt(), 0xFF777D86.toInt(), Color.WHITE) {}.also { it.setSystemValue(.60f) }
-        val volume = M3VerticalSlider(this, pal, R.drawable.ic_volume, cardHeight, 72,
-            Color.WHITE, 0xFF111111.toInt(), 0xFF777D86.toInt(), Color.WHITE) {}.also { it.setSystemValue(.42f) }
-        control.addView(brightness, LinearLayout.LayoutParams(72.dp, cardHeight.dp).apply { marginStart = 7.dp })
-        control.addView(volume, LinearLayout.LayoutParams(72.dp, cardHeight.dp).apply { marginStart = 7.dp })
-        screen.addView(control, LinearLayout.LayoutParams(-1, cardHeight.dp).apply { bottomMargin = 13.dp })
+        control.addView(media, LinearLayout.LayoutParams(0, cardHeight.dp, 1f).apply { marginEnd = sTop(7).dp })
+        val brightness = M3VerticalSlider(this, pal, R.drawable.ic_brightness, cardHeight, sliderWidth,
+            Color.WHITE, 0xB8181A20.toInt(), 0xFF777D86.toInt(), Color.WHITE, onToggleMode = {}) {}.also {
+            it.setSystemValue(.60f)
+            it.setAutoMode(true)
+        }
+        val volume = M3VerticalSlider(this, pal, R.drawable.ic_volume, cardHeight, sliderWidth,
+            Color.WHITE, 0xB8181A20.toInt(), 0xFF777D86.toInt(), Color.WHITE, onToggleMode = {}) {}.also {
+            it.setSystemValue(.42f)
+            it.setBadge("N", pal.primary, false)
+        }
+        control.addView(brightness, LinearLayout.LayoutParams(sliderWidth.dp, cardHeight.dp).apply { marginStart = sTop(7).dp })
+        control.addView(volume, LinearLayout.LayoutParams(sliderWidth.dp, cardHeight.dp).apply { marginStart = sTop(7).dp })
+        screen.addView(control, LinearLayout.LayoutParams(-1, cardHeight.dp).apply { bottomMargin = sTop(13).dp })
 
         // Preview uses the user's actual enabled tile order, just like QuickSettingsUi.
         val mainIds = setOf("internet", "data")
@@ -257,6 +322,10 @@ class MainActivity : Activity() {
             .filter { prefs.tileEnabled(it) && it !in mainIds }
             .mapNotNull { id -> TileCatalog.meta(id) }
         val selectedIds = setOf("bluetooth", "rotate", "location", "invert")
+        val pvRowH = sTile(80).dp
+        val pvCircleSize = sTile(68).dp
+        val pvCirclePad = sTile(20).dp
+        val pvCircleRadius = dpToPx(34f * tileScale)
         previewTiles.chunked(4).forEach { tileRow ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -267,17 +336,17 @@ class MainActivity : Activity() {
                 val holder = LinearLayout(this).apply {
                     gravity = Gravity.CENTER
                     val icon = ImageView(this@MainActivity).apply {
-                        setPadding(20.dp, 20.dp, 20.dp, 20.dp)
+                        setPadding(pvCirclePad, pvCirclePad, pvCirclePad, pvCirclePad)
                         setImageDrawable(tinted(meta.icon, if (active) Color.WHITE else 0xFFF4F4F4.toInt()))
-                        background = rippleBg(if (active) 0xFF347FF2.toInt() else 0xFF111111.toInt(),
-                            34.dpf, 0x33FFFFFF)
+                        background = rippleBg(if (active) 0xFF347FF2.toInt() else 0xCC1C1E24.toInt(),
+                            pvCircleRadius, 0x33FFFFFF)
                     }
-                    addView(icon, LinearLayout.LayoutParams(68.dp, 68.dp))
+                    addView(icon, LinearLayout.LayoutParams(pvCircleSize, pvCircleSize))
                 }
-                row.addView(holder, LinearLayout.LayoutParams(0, 80.dp, 1f))
+                row.addView(holder, LinearLayout.LayoutParams(0, pvRowH, 1f))
             }
-            repeat(4 - tileRow.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 80.dp, 1f)) }
-            screen.addView(row, LinearLayout.LayoutParams(-1, 80.dp).apply { bottomMargin = 7.dp })
+            repeat(4 - tileRow.size) { row.addView(View(this), LinearLayout.LayoutParams(0, pvRowH, 1f)) }
+            screen.addView(row, LinearLayout.LayoutParams(-1, pvRowH).apply { bottomMargin = sTile(7).dp })
         }
 
         screen.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
@@ -293,6 +362,10 @@ class MainActivity : Activity() {
     }
 
     private fun previewAosp(): View {
+        val topScale = (prefs.topControlsScale.coerceIn(60, 140) / 100f) * 0.80f
+        val tileScale = (prefs.toggleTilesScale.coerceIn(60, 140) / 100f) * 0.80f
+        val tileH = (64 * tileScale).roundToInt().coerceAtLeast(32).dp
+        val sliderH = (46 * topScale).roundToInt().coerceIn(24, 72)
         val wallpaper = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.primaryContainer, pal.primary)).apply { cornerRadius = 32.dpf }
         val outer = LinearLayout(this).apply { background = wallpaper; setPadding(18.dp, 18.dp, 18.dp, 18.dp) }
         val panel = LinearLayout(this).apply {
@@ -301,23 +374,25 @@ class MainActivity : Activity() {
             background = rounded(withAlpha(pal.surface, prefs.opacity / 100f), 26.dpf)
         }
         val row = LinearLayout(this)
-        row.addView(previewTile("Internet", R.drawable.ic_wifi, true), LinearLayout.LayoutParams(0, 56.dp, 1f).apply { marginEnd = 4.dp })
-        row.addView(previewTile("Bluetooth", R.drawable.ic_bluetooth, false), LinearLayout.LayoutParams(0, 56.dp, 1f).apply { marginStart = 4.dp })
+        row.addView(previewTile("Internet", R.drawable.ic_wifi, true, tileH, tileScale), LinearLayout.LayoutParams(0, tileH, 1f).apply { marginEnd = 4.dp })
+        row.addView(previewTile("Bluetooth", R.drawable.ic_bluetooth, false, tileH, tileScale), LinearLayout.LayoutParams(0, tileH, 1f).apply { marginStart = 4.dp })
         panel.addView(row)
-        panel.addView(M3Slider(this, pal, R.drawable.ic_brightness, 44) {}.also { it.setSystemValue(0.6f) },
+        panel.addView(M3Slider(this, pal, R.drawable.ic_brightness, sliderH) {}.also { it.setSystemValue(0.6f) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp })
         outer.addView(panel, LinearLayout.LayoutParams(-1, -2))
         return outer
     }
 
-    private fun previewTile(name: String, icon: Int, on: Boolean): View {
+    private fun previewTile(name: String, icon: Int, on: Boolean, heightPx: Int, tileScale: Float): View {
         val fg = if (on) pal.onPrimary else pal.onSurface
+        val padL = (14 * tileScale).roundToInt().coerceAtLeast(6).dp
+        val iconPx = (22 * tileScale).roundToInt().coerceAtLeast(12).dp
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(14.dp, 0, 8.dp, 0)
-            background = tileBackground(pal, prefs.tileShape, on, 56.dp)
-            addView(ImageView(context).apply { setImageDrawable(tinted(icon, fg)) }, LinearLayout.LayoutParams(22.dp, 22.dp))
-            addView(text(name, 13f, fg, medium = true).apply { setPadding(10.dp, 0, 0, 0) })
+            setPadding(padL, 0, 8.dp, 0)
+            background = tileBackground(pal, prefs.tileShape, on, heightPx)
+            addView(ImageView(context).apply { setImageDrawable(tinted(icon, fg)) }, LinearLayout.LayoutParams(iconPx, iconPx))
+            addView(text(name, (13f * tileScale).coerceIn(8f, 18f), fg, medium = true).apply { setPadding((10 * tileScale).roundToInt().dp, 0, 0, 0) })
         }
     }
 
@@ -480,14 +555,22 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun sliderRow(title: String, value: Float, fmt: (Float) -> String, onChange: (Float) -> Unit): View {
+    private fun sliderRow(
+        title: String,
+        value: Float,
+        fmt: (Float) -> String,
+        onRelease: (() -> Unit)? = null,
+        onChange: (Float) -> Unit
+    ): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20.dp, 16.dp, 20.dp, 16.dp) }
         val head = LinearLayout(this)
         head.addView(text(title, 16f, pal.onSurface), LinearLayout.LayoutParams(0, -2, 1f))
         val v = text(fmt(value), 14f, pal.onVariant)
         head.addView(v)
         col.addView(head)
-        val s = M3Slider(this, pal, null, 36) { x -> v.text = fmt(x); onChange(x) }
+        val s = M3Slider(this, pal, null, 36) { x -> v.text = fmt(x); onChange(x) }.also {
+            it.onRelease = onRelease
+        }
         s.setSystemValue(value)
         col.addView(s, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12.dp })
         return col

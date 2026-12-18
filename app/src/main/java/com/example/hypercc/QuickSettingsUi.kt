@@ -1,6 +1,8 @@
 package com.example.hypercc
 
+import android.app.NotificationManager
 import android.content.ComponentName
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -17,10 +19,17 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.BounceInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.TextClock
+import android.widget.Toast
+import com.airbnb.lottie.LottieAnimationView
+import com.airbnb.lottie.LottieDrawable
 import kotlin.math.roundToInt
 
 /** Kandungan panel Quick Settings: jam + tarikh, slider kecerahan, grid tile, slider volum. */
@@ -29,7 +38,8 @@ class QuickSettingsUi(
     private val pal: Palette,
     private val prefs: Prefs,
     private val tiles: Tiles,
-    startEditing: Boolean = false
+    startEditing: Boolean = false,
+    private val onSwitchToNotif: (() -> Unit)? = null
 ) {
     val view = android.widget.FrameLayout(svc)
     private val content = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
@@ -49,6 +59,97 @@ class QuickSettingsUi(
 
     val isEditing: Boolean get() = editing
     val isShowingDetails: Boolean get() = detailOverlay != null
+
+    /** 100% slider = compact old 80% size (0.80f), range 60%..140% -> 0.48f..1.12f. */
+    private val topScale: Float get() = (prefs.topControlsScale.coerceIn(60, 140) / 100f) * 0.80f
+    private val tileScale: Float get() = (prefs.toggleTilesScale.coerceIn(60, 140) / 100f) * 0.80f
+    private fun sTop(base: Number): Int = (base.toFloat() * topScale).roundToInt().coerceAtLeast(1)
+    private fun sTile(base: Number): Int = (base.toFloat() * tileScale).roundToInt().coerceAtLeast(1)
+    private fun spTop(base: Float): Float = (base * topScale).coerceIn(7.5f, 24f)
+    private fun spTile(base: Float): Float = (base * tileScale).coerceIn(7.5f, 22f)
+
+    private fun frostedCardColor(fallbackSolid: Int): Int {
+        if (prefs.blur <= 0) return fallbackSolid
+        val frac = (prefs.opacity - 40).coerceIn(0, 60) / 60f
+        val alpha = (0.54f + frac * 0.34f).coerceIn(0.54f, 0.88f)
+        val base = if (pal.dark) 0xFF1A1C22.toInt() else 0xFFF5F7FA.toInt()
+        return withAlpha(base, alpha)
+    }
+
+    private fun frostedTrackColor(): Int =
+        if (prefs.blur > 0) withAlpha(if (pal.dark) 0xFF181A20.toInt() else 0xFFD9DEE6.toInt(), 0.72f)
+        else if (pal.dark) 0xFF121212.toInt() else 0xFFD7DBE2.toInt()
+
+    private fun resolveVolumeMode(am: AudioManager): Int {
+        val mediaVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (am.isStreamMute(AudioManager.STREAM_MUSIC) || (prefs.volumeMode == 1 && mediaVol == 0)) return 1
+        return when (am.ringerMode) {
+            AudioManager.RINGER_MODE_VIBRATE -> 2
+            AudioManager.RINGER_MODE_SILENT -> if (prefs.volumeMode == 1 || mediaVol == 0) 1 else 2
+            else -> if (prefs.volumeMode == 2) 2 else 0
+        }
+    }
+
+    private fun volumeModeMeta(mode: Int): Triple<String, Int, Boolean> = when (mode) {
+        1 -> Triple("M", 0xFFE5484D.toInt(), true)   // Mute
+        2 -> Triple("S", 0xFF6B5CE7.toInt(), true)   // Silent / Vibrate
+        else -> Triple("N", pal.primary, false)       // Normal / Loud
+    }
+
+    private fun cycleVolumeMode(am: AudioManager, nm: NotificationManager) {
+        val cur = resolveVolumeMode(am)
+        // Normal (0) -> Mute (1) -> Silent (2) -> Normal (0)
+        val next = when (cur) {
+            0 -> 1
+            1 -> 2
+            else -> 0
+        }
+        prefs.volumeMode = next
+        when (next) {
+            1 -> {
+                val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                if (vol > 0) prefs.savedMediaVolume = vol
+                runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }
+                runCatching {
+                    if (am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
+                        am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                    }
+                }
+                if (nm.isNotificationPolicyAccessGranted) {
+                    runCatching { am.ringerMode = AudioManager.RINGER_MODE_SILENT }
+                } else {
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_RING, 0, 0) }
+                }
+            }
+            2 -> {
+                runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                val restore = prefs.savedMediaVolume
+                if (restore > 0 && am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, restore.coerceIn(1, max), 0) }
+                }
+                if (nm.isNotificationPolicyAccessGranted) {
+                    runCatching { am.ringerMode = AudioManager.RINGER_MODE_VIBRATE }
+                } else if (!askedDndToast) {
+                    askedDndToast = true
+                    Toast.makeText(svc, "Grant Do Not Disturb access for full Silent ringer control", Toast.LENGTH_SHORT).show()
+                }
+            }
+            else -> {
+                runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                val restore = prefs.savedMediaVolume
+                if (restore > 0 && am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, restore.coerceIn(1, max), 0) }
+                }
+                if (nm.isNotificationPolicyAccessGranted) {
+                    runCatching { am.ringerMode = AudioManager.RINGER_MODE_NORMAL }
+                }
+            }
+        }
+    }
+
+    private var askedDndToast = false
 
     init { build(); if (startEditing) toggleEdit() }
 
@@ -94,8 +195,12 @@ class QuickSettingsUi(
             })
         }
         header.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
-        editBtn = iconButton(R.drawable.ic_edit) { toggleEdit() }
         val buttonSize = if (hyperOs) 38.dp else 44.dp
+        if (onSwitchToNotif != null) {
+            header.addView(iconButton(R.drawable.ic_notifications) { onSwitchToNotif.invoke() },
+                LinearLayout.LayoutParams(buttonSize, buttonSize).apply { marginEnd = if (hyperOs) 5.dp else 8.dp })
+        }
+        editBtn = iconButton(R.drawable.ic_edit) { toggleEdit() }
         header.addView(editBtn, LinearLayout.LayoutParams(buttonSize, buttonSize))
         header.addView(iconButton(R.drawable.ic_settings) { svc.openSettings(Settings.ACTION_SETTINGS) },
             LinearLayout.LayoutParams(buttonSize, buttonSize).apply { marginStart = if (hyperOs) 5.dp else 8.dp })
@@ -125,52 +230,132 @@ class QuickSettingsUi(
         // Kawalan brightness dan sound boleh disusun serta disembunyikan melalui Edit.
         val cr = svc.contentResolver
         val am = svc.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val bright = M3Slider(svc, pal, R.drawable.ic_brightness) { v ->
+        val nm = svc.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val sliderHeightDp = sTop(50).coerceIn(26, 76)
+        val btnRadius = dpToPx(sliderHeightDp / 2f)
+        lateinit var autoBrightBtn: TextView
+        val bright = M3Slider(svc, pal, R.drawable.ic_brightness, sliderHeightDp) { v ->
             if (Settings.System.canWrite(svc)) {
                 Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
                 Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (v * 255f).roundToInt().coerceIn(1, 255))
+                autoBrightBtn.background = rippleBg(pal.high, btnRadius, withAlpha(pal.onSurface, .14f))
+                autoBrightBtn.setTextColor(pal.onVariant)
             } else if (!askedWrite) {
                 askedWrite = true
                 svc.openSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${svc.packageName}")
             }
         }
-        val vol = M3Slider(svc, pal, R.drawable.ic_volume) { v ->
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt().coerceIn(0, max), 0)
+        autoBrightBtn = svc.text("A", spTop(14f), pal.onVariant, bold = true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Auto brightness mode"
+            setOnClickListener {
+                if (Settings.System.canWrite(svc)) {
+                    val cur = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    val next = if (cur == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                    } else {
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                    }
+                    Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, next)
+                    if (prefs.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    refresh()
+                } else if (!askedWrite) {
+                    askedWrite = true
+                    svc.openSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${svc.packageName}")
+                }
+            }
+        }
+        val brightRow = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(bright, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(autoBrightBtn, LinearLayout.LayoutParams(sliderHeightDp.dp, sliderHeightDp.dp).apply { marginStart = sTop(8).dp })
+        }
+        lateinit var soundModeBtn: TextView
+        val vol = M3Slider(svc, pal, R.drawable.ic_volume, sliderHeightDp) { v ->
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (v * max).roundToInt().coerceIn(0, max)
+            if (target > 0) {
+                runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                if (prefs.volumeMode == 1) prefs.volumeMode = 0
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            if (target > 0) {
+                val (lbl, col, act) = volumeModeMeta(resolveVolumeMode(am))
+                soundModeBtn.text = lbl
+                soundModeBtn.background = rippleBg(if (act) col else pal.high, btnRadius, withAlpha(pal.onSurface, .14f))
+                soundModeBtn.setTextColor(if (act) Color.WHITE else pal.onVariant)
+            }
+        }
+        soundModeBtn = svc.text("N", spTop(14f), pal.onVariant, bold = true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Sound mode: Normal"
+            setOnClickListener {
+                cycleVolumeMode(am, nm)
+                if (prefs.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                refresh()
+            }
+        }
+        val volRow = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(vol, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(soundModeBtn, LinearLayout.LayoutParams(sliderHeightDp.dp, sliderHeightDp.dp).apply { marginStart = sTop(8).dp })
         }
         prefs.controlOrder().filter { prefs.controlEnabled(it) }.forEach { id ->
-            val slider = if (id == "brightness") bright else vol
-            view.addView(slider, LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = if (id == "sound") 10.dp else 0
-                bottomMargin = 6.dp
+            val controlView: View = if (id == "brightness") brightRow else volRow
+            view.addView(controlView, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = if (id == "sound") sTop(10).dp else 0
+                bottomMargin = sTop(6).dp
             })
         }
         updaters += {
             bright.setSystemValue(Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+            val isAuto = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) ==
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            autoBrightBtn.background = rippleBg(if (isAuto) pal.primary else pal.high, btnRadius, withAlpha(pal.onSurface, .14f))
+            autoBrightBtn.setTextColor(if (isAuto) pal.onPrimary else pal.onVariant)
             vol.setSystemValue(am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1))
+            val mode = resolveVolumeMode(am)
+            val (lbl, col, act) = volumeModeMeta(mode)
+            soundModeBtn.text = lbl
+            soundModeBtn.contentDescription = when (mode) {
+                1 -> "Sound mode: Mute"
+                2 -> "Sound mode: Silent"
+                else -> "Sound mode: Normal"
+            }
+            soundModeBtn.background = rippleBg(if (act) col else pal.high, btnRadius, withAlpha(pal.onSurface, .14f))
+            soundModeBtn.setTextColor(if (act) Color.WHITE else pal.onVariant)
         }
 
         // ---- Grid tile ----
         val specs = tiles.enabled(prefs)
         val hyperOs = prefs.panelStyle == 1
         val columns = if (hyperOs) 2 else prefs.tileCols
+        val largeH = sTile(if (hyperOs) 76 else 68).dp
         if (columns == 2) {
             specs.chunked(2).forEach { pair ->
-                val row = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL }
+                val row = LinearLayout(svc).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    clipChildren = false
+                }
                 pair.forEachIndexed { i, spec ->
-                    row.addView(largeTile(spec), LinearLayout.LayoutParams(0, if (hyperOs) 76.dp else 68.dp, 1f).apply {
-                        if (i == 0) marginEnd = 4.dp else marginStart = 4.dp
+                    row.addView(largeTile(spec), LinearLayout.LayoutParams(0, largeH, 1f).apply {
+                        if (i == 0) marginEnd = sTile(4).dp else marginStart = sTile(4).dp
                     })
                 }
-                if (pair.size == 1) row.addView(View(svc), LinearLayout.LayoutParams(0, if (hyperOs) 76.dp else 68.dp, 1f).apply { marginStart = 4.dp })
-                view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (hyperOs) 10.dp else 8.dp })
+                if (pair.size == 1) row.addView(View(svc), LinearLayout.LayoutParams(0, largeH, 1f).apply { marginStart = sTile(4).dp })
+                view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sTile(if (hyperOs) 10 else 8).dp })
             }
         } else {
             specs.chunked(4).forEach { group ->
-                val row = LinearLayout(svc).apply { orientation = LinearLayout.HORIZONTAL }
+                val row = LinearLayout(svc).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    clipChildren = false
+                }
                 group.forEach { spec -> row.addView(smallTile(spec), LinearLayout.LayoutParams(0, -2, 1f)) }
                 repeat(4 - group.size) { row.addView(View(svc), LinearLayout.LayoutParams(0, 1, 1f)) }
-                view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12.dp })
+                view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sTile(12).dp })
             }
         }
 
@@ -181,6 +366,12 @@ class QuickSettingsUi(
     private fun buildHyperOsBody(target: LinearLayout) {
         val cr = svc.contentResolver
         val am = svc.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val nm = svc.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val mainRowHeight = sTop(82).dp
+        val controlCardHeightDp = sTop(184).coerceIn(104, 270)
+        val sliderWidthDp = sTop(72).coerceIn(40, 108)
+        val tileRowHeight = sTile(80).dp
+
         val all = tiles.allSpecs()
         // Dua kad rangkaian ialah bahagian utama Control Center HyperOS dan kekal tersedia.
         val mainTiles = listOf("internet", "data").mapNotNull { id ->
@@ -191,62 +382,102 @@ class QuickSettingsUi(
         val networkRow = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
         }
         mainTiles.forEachIndexed { index, spec ->
-            networkRow.addView(hyperOsMainTile(spec), LinearLayout.LayoutParams(0, 82.dp, 1f).apply {
-                if (index == 0) marginEnd = 6.dp else marginStart = 6.dp
+            networkRow.addView(hyperOsMainTile(spec), LinearLayout.LayoutParams(0, mainRowHeight, 1f).apply {
+                if (index == 0) marginEnd = sTop(6).dp else marginStart = sTop(6).dp
             })
         }
-        target.addView(networkRow, LinearLayout.LayoutParams(-1, 82.dp).apply { topMargin = 3.dp })
+        target.addView(networkRow, LinearLayout.LayoutParams(-1, mainRowHeight).apply { topMargin = sTop(3).dp })
 
-        val brightness = M3VerticalSlider(
+        val vTrack = frostedTrackColor()
+        lateinit var brightness: M3VerticalSlider
+        brightness = M3VerticalSlider(
             svc, pal, R.drawable.ic_brightness,
-            heightDp = 184, widthDp = 72,
+            heightDp = controlCardHeightDp, widthDp = sliderWidthDp,
             fillColor = android.graphics.Color.WHITE,
-            trackColor = if (pal.dark) 0xFF121212.toInt() else 0xFFD7DBE2.toInt(),
+            trackColor = vTrack,
             activeIconColor = 0xFF777D86.toInt(),
-            inactiveIconColor = if (pal.dark) android.graphics.Color.WHITE else pal.onSurface
+            inactiveIconColor = if (pal.dark) android.graphics.Color.WHITE else pal.onSurface,
+            onToggleMode = {
+                if (Settings.System.canWrite(svc)) {
+                    val cur = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    val next = if (cur == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) {
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                    } else {
+                        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                    }
+                    Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, next)
+                    if (prefs.haptics) brightness.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    refresh()
+                } else if (!askedWrite) {
+                    askedWrite = true
+                    svc.openSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${svc.packageName}")
+                }
+            }
         ) { value ->
             if (Settings.System.canWrite(svc)) {
                 Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
                 Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (value * 255f).roundToInt().coerceIn(1, 255))
+                brightness.setAutoMode(false)
             } else if (!askedWrite) {
                 askedWrite = true
                 svc.openSettings(Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${svc.packageName}")
             }
         }
-        val volume = M3VerticalSlider(
+        lateinit var volume: M3VerticalSlider
+        volume = M3VerticalSlider(
             svc, pal, R.drawable.ic_volume,
-            heightDp = 184, widthDp = 72,
+            heightDp = controlCardHeightDp, widthDp = sliderWidthDp,
             fillColor = android.graphics.Color.WHITE,
-            trackColor = if (pal.dark) 0xFF121212.toInt() else 0xFFD7DBE2.toInt(),
+            trackColor = vTrack,
             activeIconColor = 0xFF777D86.toInt(),
-            inactiveIconColor = if (pal.dark) android.graphics.Color.WHITE else pal.onSurface
+            inactiveIconColor = if (pal.dark) android.graphics.Color.WHITE else pal.onSurface,
+            onToggleMode = {
+                cycleVolumeMode(am, nm)
+                if (prefs.haptics) volume.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                refresh()
+            }
         ) { value ->
             val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val targetVol = (value * maxVolume).roundToInt().coerceIn(0, maxVolume)
+            if (targetVol > 0) {
+                runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                if (prefs.volumeMode == 1) prefs.volumeMode = 0
+                val (lbl, col, act) = volumeModeMeta(resolveVolumeMode(am))
+                volume.setBadge(lbl, col, act)
+            }
             runCatching {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, (value * maxVolume).roundToInt().coerceIn(0, maxVolume), 0)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
             }
         }
 
         brightness.contentDescription = "Screen brightness"
-        volume.contentDescription = "Media volume"
+        volume.contentDescription = "Media volume and sound mode"
         val controlsRow = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val mediaControlHeight = 184.dp
-        controlsRow.addView(mediaCard(), LinearLayout.LayoutParams(0, mediaControlHeight, 1f).apply { marginEnd = 7.dp })
+        val mediaControlHeight = controlCardHeightDp.dp
+        controlsRow.addView(mediaCard(), LinearLayout.LayoutParams(0, mediaControlHeight, 1f).apply { marginEnd = sTop(7).dp })
         prefs.controlOrder().filter { prefs.controlEnabled(it) }.forEach { id ->
             val slider = if (id == "brightness") brightness else volume
-            controlsRow.addView(slider, LinearLayout.LayoutParams(72.dp, mediaControlHeight).apply { marginStart = 7.dp })
+            controlsRow.addView(slider, LinearLayout.LayoutParams(sliderWidthDp.dp, mediaControlHeight).apply { marginStart = sTop(7).dp })
         }
-        target.addView(controlsRow, LinearLayout.LayoutParams(-1, mediaControlHeight).apply { topMargin = 14.dp })
+        target.addView(controlsRow, LinearLayout.LayoutParams(-1, mediaControlHeight).apply { topMargin = sTop(14).dp })
 
         updaters += {
             brightness.setSystemValue(Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+            brightness.setAutoMode(
+                Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) ==
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            )
             volume.setSystemValue(am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
                 am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1))
+            val mode = resolveVolumeMode(am)
+            val (lbl, col, act) = volumeModeMeta(mode)
+            volume.setBadge(lbl, col, act)
         }
 
         val shortcuts = tiles.enabled(prefs).filterNot { it.meta.id in mainIds }
@@ -254,17 +485,18 @@ class QuickSettingsUi(
             val row = LinearLayout(svc).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
             }
             rowSpecs.forEachIndexed { index, spec ->
-                row.addView(hyperOsCircleTile(spec), LinearLayout.LayoutParams(0, 80.dp, 1f).apply {
-                    if (index > 0) marginStart = 3.dp
-                    if (index < rowSpecs.lastIndex) marginEnd = 3.dp
+                row.addView(hyperOsCircleTile(spec), LinearLayout.LayoutParams(0, tileRowHeight, 1f).apply {
+                    if (index > 0) marginStart = sTile(3).dp
+                    if (index < rowSpecs.lastIndex) marginEnd = sTile(3).dp
                 })
             }
             repeat(4 - rowSpecs.size) {
-                row.addView(View(svc), LinearLayout.LayoutParams(0, 80.dp, 1f))
+                row.addView(View(svc), LinearLayout.LayoutParams(0, tileRowHeight, 1f))
             }
-            target.addView(row, LinearLayout.LayoutParams(-1, 80.dp).apply { topMargin = 7.dp })
+            target.addView(row, LinearLayout.LayoutParams(-1, tileRowHeight).apply { topMargin = sTile(7).dp })
         }
         refresh()
     }
@@ -304,32 +536,34 @@ class QuickSettingsUi(
         val box = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(15.dp, 0, 10.dp, 0)
+            setPadding(sTop(15).dp, 0, sTop(10).dp, 0)
+            clipChildren = false
             isClickable = true
             isFocusable = true
         }
         val icon = ImageView(svc).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
         val texts = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(11.dp, 0, 0, 0)
+            setPadding(sTop(11).dp, 0, 0, 0)
         }
         val displayName = if (spec.meta.id == "internet") "Wi-Fi" else "Mobile data"
-        val title = svc.text(displayName, 15.5f, android.graphics.Color.WHITE, medium = true).apply {
+        val title = svc.text(displayName, spTop(15.5f), android.graphics.Color.WHITE, medium = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val subtitle = svc.text("", 12.5f, withAlpha(android.graphics.Color.WHITE, .78f)).apply {
+        val subtitle = svc.text("", spTop(12.5f), withAlpha(android.graphics.Color.WHITE, .78f)).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         texts.addView(title)
-        texts.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4.dp })
-        box.addView(icon, LinearLayout.LayoutParams(31.dp, 31.dp))
+        texts.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = sTop(4).dp })
+        box.addView(icon, LinearLayout.LayoutParams(sTop(31).dp, sTop(31).dp))
         box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        wire(box, spec)
+        wire(box, spec, icon)
 
         var last: Boolean? = null
         var lastSubtitle = ""
+        val cornerR = dpToPx(27f * topScale)
         updaters += {
             val on = stateOf(spec)
             val wifiInfo = if (spec.meta.id == "internet") hyperOsWifiInfo() else null
@@ -344,9 +578,9 @@ class QuickSettingsUi(
                 lastSubtitle = sub
                 title.text = currentTitle
                 val activeFill = if (prefs.accent == 0) 0xFF347FF2.toInt() else pal.primary
-                val inactiveFill = if (pal.dark) 0xFF151515.toInt() else 0xFFE5E8ED.toInt()
+                val inactiveFill = frostedCardColor(if (pal.dark) 0xFF151515.toInt() else 0xFFE5E8ED.toInt())
                 val fg = if (on) android.graphics.Color.WHITE else pal.onSurface
-                box.background = rippleBg(if (on) activeFill else inactiveFill, 27.dpf, withAlpha(fg, .15f))
+                box.background = rippleBg(if (on) activeFill else inactiveFill, cornerR, withAlpha(fg, .15f))
                 icon.setImageDrawable(svc.tinted(spec.meta.icon, fg))
                 title.setTextColor(fg)
                 subtitle.setTextColor(if (on) withAlpha(fg, .82f) else pal.onVariant)
@@ -357,24 +591,29 @@ class QuickSettingsUi(
     }
 
     private fun hyperOsCircleTile(spec: TileSpec): View {
+        val sizePx = sTile(68).dp
+        val padPx = sTile(20).dp
+        val radiusPx = dpToPx(34f * tileScale)
         val holder = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            clipChildren = false
         }
         val icon = ImageView(svc).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(20.dp, 20.dp, 20.dp, 20.dp)
+            setPadding(padPx, padPx, padPx, padPx)
             contentDescription = spec.meta.label
         }
-        holder.addView(icon, LinearLayout.LayoutParams(68.dp, 68.dp))
+        holder.addView(icon, LinearLayout.LayoutParams(sizePx, sizePx))
         holder.contentDescription = spec.meta.label
-        wire(icon, spec)
+        wire(icon, spec, icon)
         var last: Boolean? = null
         updaters += {
             val on = stateOf(spec)
             if (on != last) {
                 last = on
-                icon.background = rippleBg(if (on) pal.primary else pal.high, 34.dpf,
+                val offFill = frostedCardColor(pal.high)
+                icon.background = rippleBg(if (on) pal.primary else offFill, radiusPx,
                     withAlpha(if (on) android.graphics.Color.WHITE else pal.onSurface, .16f))
                 icon.setImageDrawable(svc.tinted(spec.meta.icon, if (on) android.graphics.Color.WHITE else pal.onSurface))
             }
@@ -383,34 +622,51 @@ class QuickSettingsUi(
     }
 
     private fun mediaCard(): View {
+        val cardRadius = dpToPx(23f * topScale)
+        val artRadius = dpToPx(9f * topScale)
         val card = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
-            setPadding(15.dp, 13.dp, 12.dp, 10.dp)
-            background = rippleBg(if (pal.dark) 0xFF151515.toInt() else 0xFFE8E9EC.toInt(), 23.dpf,
+            setPadding(sTop(15).dp, sTop(13).dp, sTop(12).dp, sTop(10).dp)
+            background = rippleBg(frostedCardColor(if (pal.dark) 0xFF151515.toInt() else 0xFFE8E9EC.toInt()), cardRadius,
                 withAlpha(pal.onSurface, .12f))
+        }
+        val topRow = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val artwork = ImageView(svc).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageDrawable(svc.tinted(R.drawable.ic_media, if (pal.dark) android.graphics.Color.WHITE else pal.onSurface))
-            background = cornerShape(if (pal.dark) 0xFF292929.toInt() else 0xFFD2D5DA.toInt(), 9.dpf, 9.dpf, 9.dpf, 9.dpf)
+            background = cornerShape(withAlpha(if (pal.dark) 0xFF2B2E36.toInt() else 0xFFD2D5DA.toInt(), if (prefs.blur > 0) 0.78f else 1f),
+                artRadius, artRadius, artRadius, artRadius)
             clipToOutline = true
             contentDescription = "Album artwork"
         }
-        card.addView(artwork, LinearLayout.LayoutParams(44.dp, 44.dp))
+        val artSize = sTop(44).dp
+        topRow.addView(artwork, LinearLayout.LayoutParams(artSize, artSize))
+        topRow.addView(View(svc), LinearLayout.LayoutParams(0, 1, 1f))
+        val eqView = if (prefs.lottieAnimations) {
+            LottieAnimationView(svc).apply {
+                setAnimation(R.raw.lottie_media_eq)
+                repeatCount = LottieDrawable.INFINITE
+                visibility = View.INVISIBLE
+            }.also { topRow.addView(it, LinearLayout.LayoutParams(sTop(24).dp, sTop(24).dp)) }
+        } else null
+        card.addView(topRow, LinearLayout.LayoutParams(-1, -2))
 
-        val title = svc.text("Not playing", 14f, pal.onSurface, medium = true).apply {
+        val title = svc.text("Not playing", spTop(14f), pal.onSurface, medium = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, 11.dp, 0, 0)
+            setPadding(0, sTop(11).dp, 0, 0)
         }
         val subtitle = svc.text(
             if (HyperNotificationListener.isEnabled(svc)) "Start music in any app" else "Enable Notification access for player controls",
-            11.5f, pal.onVariant
+            spTop(11.5f), pal.onVariant
         ).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, 4.dp, 0, 0)
+            setPadding(0, sTop(4).dp, 0, 0)
         }
         card.addView(title)
         card.addView(subtitle)
@@ -427,11 +683,11 @@ class QuickSettingsUi(
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 isClickable = true
                 isFocusable = true
-                setPadding(5.dp, 4.dp, 5.dp, 4.dp)
-                background = rippleBg(android.graphics.Color.TRANSPARENT, 18.dpf, withAlpha(pal.onSurface, .18f))
+                setPadding(sTop(5).dp, sTop(4).dp, sTop(5).dp, sTop(4).dp)
+                background = rippleBg(android.graphics.Color.TRANSPARENT, dpToPx(18f * topScale), withAlpha(pal.onSurface, .18f))
                 setOnClickListener { action() }
             }
-            controls.addView(button, LinearLayout.LayoutParams(0, 36.dp, 1f))
+            controls.addView(button, LinearLayout.LayoutParams(0, sTop(36).dp, 1f))
             return button
         }
         val previous = mediaButton(R.drawable.ic_media_previous, "Previous track") {
@@ -454,7 +710,7 @@ class QuickSettingsUi(
 
         // Simpan butang sebagai tag supaya callback media boleh mengemas kini status ikon.
         playPause.tag = "play"
-        card.addView(controls, LinearLayout.LayoutParams(-1, 38.dp).apply { topMargin = 4.dp })
+        card.addView(controls, LinearLayout.LayoutParams(-1, sTop(38).dp).apply { topMargin = sTop(4).dp })
 
         card.setOnClickListener {
             val controller = activeMediaController
@@ -467,7 +723,7 @@ class QuickSettingsUi(
             }
         }
 
-        fun update() = refreshMediaUi(artwork, title, subtitle, playPause, previous, next)
+        fun update() = refreshMediaUi(artwork, title, subtitle, playPause, previous, next, eqView)
         // The callback is switched whenever Android changes the active media session.
         updateMediaController()
         updaters += {
@@ -496,7 +752,8 @@ class QuickSettingsUi(
         subtitle: TextView,
         playPauseRef: ImageView? = null,
         previousRef: ImageView? = null,
-        nextRef: ImageView? = null
+        nextRef: ImageView? = null,
+        eqView: LottieAnimationView? = null
     ) {
         val controller = activeMediaController
         val metadata = controller?.metadata
@@ -510,6 +767,7 @@ class QuickSettingsUi(
             nextRef?.isEnabled = false
             previousRef?.alpha = .35f
             nextRef?.alpha = .35f
+            eqView?.let { if (it.isAnimating) it.pauseAnimation(); it.visibility = View.INVISIBLE }
             return
         }
 
@@ -532,6 +790,15 @@ class QuickSettingsUi(
 
         val state = controller.playbackState?.state
         val playing = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+        eqView?.let {
+            if (playing) {
+                it.visibility = View.VISIBLE
+                if (!it.isAnimating) it.playAnimation()
+            } else {
+                if (it.isAnimating) it.pauseAnimation()
+                it.visibility = View.INVISIBLE
+            }
+        }
         playPauseRef?.setImageDrawable(svc.tinted(
             if (playing) R.drawable.ic_media_pause else R.drawable.ic_media_play,
             if (pal.dark) android.graphics.Color.WHITE else pal.onSurface
@@ -874,18 +1141,211 @@ class QuickSettingsUi(
         setOnClickListener { onClick() }
     }
 
-    private fun wire(v: View, spec: TileSpec) {
+    private fun wire(v: View, spec: TileSpec, animTarget: View = v) {
         v.isClickable = true
         v.isFocusable = true
         v.setOnClickListener {
             if (prefs.haptics) v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-            runCatching { spec.onTap() }
+            val becomingOn = !stateOf(spec)
+            animateTileTap(spec.meta.id, v, animTarget, becomingOn)
+            // Settings-launching and screen-closing tiles wait briefly so the bespoke icon animation plays first.
+            if (spec.meta.id == "airplane" || spec.meta.id == "nfc" || spec.meta.id == "screen_record") {
+                handler.postDelayed({ runCatching { spec.onTap() } }, 240)
+            } else {
+                runCatching { spec.onTap() }
+            }
             handler.postDelayed({ refresh() }, 180)
             handler.postDelayed({ refresh() }, 700)
         }
         v.setOnLongClickListener {
             if (prefs.panelStyle == 1) showTileDetails(spec) else runCatching { spec.onLong() }
             true
+        }
+    }
+
+    /** Unique, recognizable micro-animation per toggle tile on tap. */
+    private fun animateTileTap(id: String, container: View, icon: View, becomingOn: Boolean) {
+        container.animate().cancel()
+        icon.animate().cancel()
+        icon.translationX = 0f
+        icon.translationY = 0f
+        icon.rotation = 0f
+        icon.rotationY = 0f
+        icon.scaleX = 1f
+        icon.scaleY = 1f
+        icon.alpha = 1f
+
+        if (container !== icon) {
+            container.scaleX = 0.94f
+            container.scaleY = 0.94f
+            container.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                .setInterpolator(OvershootInterpolator(1.6f)).start()
+        }
+
+        when (id) {
+            "airplane" -> {
+                // Airplane banks up-right and soars off, then wraps seamlessly back from bottom-left.
+                icon.animate()
+                    .rotation(-28f)
+                    .translationX(20.dpf)
+                    .translationY(-20.dpf)
+                    .scaleX(1.16f).scaleY(1.16f)
+                    .alpha(0f)
+                    .setDuration(190)
+                    .setInterpolator(AccelerateInterpolator(1.4f))
+                    .withEndAction {
+                        icon.translationX = -18.dpf
+                        icon.translationY = 18.dpf
+                        icon.rotation = -12f
+                        icon.scaleX = 0.85f
+                        icon.scaleY = 0.85f
+                        icon.animate()
+                            .translationX(0f).translationY(0f).rotation(0f)
+                            .scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(240)
+                            .setInterpolator(DecelerateInterpolator(1.8f))
+                            .start()
+                    }
+                    .start()
+            }
+            "bluetooth" -> {
+                // 3D Y-axis magnetic spin + overshoot pop
+                icon.animate()
+                    .rotationY(360f)
+                    .scaleX(1.20f).scaleY(1.20f)
+                    .setDuration(320)
+                    .setInterpolator(OvershootInterpolator(1.5f))
+                    .withEndAction {
+                        icon.rotationY = 0f
+                        icon.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+                    }
+                    .start()
+            }
+            "internet" -> {
+                // Wi-Fi signal upward wave hop
+                icon.animate()
+                    .translationY(-8.dpf)
+                    .scaleX(1.22f).scaleY(1.22f)
+                    .setDuration(150)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        icon.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                            .setDuration(220)
+                            .setInterpolator(BounceInterpolator())
+                            .start()
+                    }
+                    .start()
+            }
+            "data" -> {
+                // Dual up/down traffic snap
+                icon.animate()
+                    .translationY(-7.dpf).scaleY(1.15f)
+                    .setDuration(110)
+                    .withEndAction {
+                        icon.animate().translationY(5.dpf).scaleY(0.92f).setDuration(110)
+                            .withEndAction {
+                                icon.animate().translationY(0f).scaleY(1f).setDuration(130)
+                                    .setInterpolator(OvershootInterpolator()).start()
+                            }.start()
+                    }.start()
+            }
+            "flashlight" -> {
+                // Bright flare burst
+                icon.animate()
+                    .scaleX(1.38f).scaleY(1.38f).alpha(0.55f)
+                    .setDuration(130)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        icon.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(220).setInterpolator(OvershootInterpolator(2f)).start()
+                    }.start()
+            }
+            "rotate" -> {
+                // Full 360 degree screen rotation spin
+                val angle = if (becomingOn) 360f else -360f
+                icon.animate()
+                    .rotation(angle)
+                    .scaleX(1.12f).scaleY(1.12f)
+                    .setDuration(360)
+                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .withEndAction {
+                        icon.rotation = 0f
+                        icon.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                    }.start()
+            }
+            "location" -> {
+                // Pin lifts and drops with bounce
+                icon.animate()
+                    .translationY(-10.dpf).scaleX(1.15f).scaleY(1.15f)
+                    .setDuration(130)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        icon.animate().translationY(0f).scaleX(1f).scaleY(1f)
+                            .setDuration(320).setInterpolator(BounceInterpolator()).start()
+                    }.start()
+            }
+            "dnd" -> {
+                // Moon gentle pendulum sway
+                icon.animate().rotation(-24f).scaleX(1.12f).scaleY(1.12f).setDuration(120)
+                    .withEndAction {
+                        icon.animate().rotation(14f).setDuration(130).withEndAction {
+                            icon.animate().rotation(0f).scaleX(1f).scaleY(1f).setDuration(150).start()
+                        }.start()
+                    }.start()
+            }
+            "battery" -> {
+                // Electric surge double-pulse
+                icon.animate().scaleX(1.28f).scaleY(1.28f).rotation(-10f).setDuration(110)
+                    .withEndAction {
+                        icon.animate().scaleX(0.92f).scaleY(0.92f).rotation(6f).setDuration(100)
+                            .withEndAction {
+                                icon.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(140)
+                                    .setInterpolator(OvershootInterpolator()).start()
+                            }.start()
+                    }.start()
+            }
+            "dark", "invert" -> {
+                // Day/night 180 eclipse flip
+                icon.animate().rotation(180f).scaleX(1.15f).scaleY(1.15f).setDuration(300)
+                    .setInterpolator(OvershootInterpolator(1.3f))
+                    .withEndAction {
+                        icon.rotation = 0f
+                        icon.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                    }.start()
+            }
+            "sound" -> {
+                // Ringing bell shake
+                icon.animate().rotation(-18f).setDuration(65).withEndAction {
+                    icon.animate().rotation(18f).setDuration(75).withEndAction {
+                        icon.animate().rotation(-12f).setDuration(65).withEndAction {
+                            icon.animate().rotation(0f).setDuration(90).start()
+                        }.start()
+                    }.start()
+                }.start()
+            }
+            "hotspot" -> {
+                // Radar wave pulse
+                icon.animate().scaleX(1.32f).scaleY(1.32f).alpha(0.75f).setDuration(150).withEndAction {
+                    icon.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(210)
+                        .setInterpolator(OvershootInterpolator(2.2f)).start()
+                }.start()
+            }
+            "screen_record" -> {
+                // Camera lens focus zoom + record blink
+                icon.animate().scaleX(1.32f).scaleY(1.32f).alpha(0.45f).setDuration(110).withEndAction {
+                    icon.animate().scaleX(0.90f).scaleY(0.90f).alpha(1f).setDuration(90).withEndAction {
+                        icon.animate().scaleX(1f).scaleY(1f).setDuration(130)
+                            .setInterpolator(OvershootInterpolator(1.8f)).start()
+                    }.start()
+                }.start()
+            }
+            else -> {
+                // Crisp spring pop for screenshot / lock / power / privacy / nfc
+                icon.animate().scaleX(0.80f).scaleY(0.80f).setDuration(90).withEndAction {
+                    icon.animate().scaleX(1f).scaleY(1f).setDuration(200)
+                        .setInterpolator(OvershootInterpolator(2f)).start()
+                }.start()
+            }
         }
     }
 
@@ -938,6 +1398,7 @@ class QuickSettingsUi(
             }
             action.text = when (spec.meta.id) {
                 "screenshot" -> "Take screenshot"
+                "screen_record" -> "Start screen recording"
                 "lock" -> "Lock device"
                 "power" -> "Open power menu"
                 else -> if (isOn) "Turn off" else "Turn on"
@@ -1099,26 +1560,28 @@ class QuickSettingsUi(
 
     private fun largeTile(spec: TileSpec): View {
         val hyperOs = prefs.panelStyle == 1
-        val h = if (hyperOs) 76.dp else 68.dp
+        val h = sTile(if (hyperOs) 76 else 68).dp
+        val cornerR = dpToPx(22f * tileScale)
         val box = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(if (hyperOs) 16.dp else 18.dp, 0, 12.dp, 0)
+            setPadding(sTile(if (hyperOs) 16 else 18).dp, 0, sTile(12).dp, 0)
+            clipChildren = false
         }
         val icon = ImageView(svc)
-        val label = svc.text(spec.meta.label, if (hyperOs) 15f else 14f, pal.onSurface, medium = true).apply {
+        val label = svc.text(spec.meta.label, spTile(if (hyperOs) 15f else 14f), pal.onSurface, medium = true).apply {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
-        val sub = svc.text("", 12f, pal.onVariant).apply { maxLines = 1 }
+        val sub = svc.text("", spTile(12f), pal.onVariant).apply { maxLines = 1 }
         val texts = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12.dp, 0, 0, 0)
+            setPadding(sTile(12).dp, 0, 0, 0)
             addView(label)
-            addView(sub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 3.dp })
+            addView(sub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = sTile(3).dp })
         }
-        box.addView(icon, LinearLayout.LayoutParams(26.dp, 26.dp))
+        box.addView(icon, LinearLayout.LayoutParams(sTile(26).dp, sTile(26).dp))
         box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        wire(box, spec)
+        wire(box, spec, icon)
 
         var last: Boolean? = null
         var lastSub = ""
@@ -1129,8 +1592,8 @@ class QuickSettingsUi(
                 last = on
                 lastSub = st
                 box.background = if (hyperOs) {
-                    val fill = if (on) pal.primary else pal.container
-                    rippleBg(fill, 22.dpf, withAlpha(if (on) pal.onPrimary else pal.onSurface, .13f))
+                    val fill = if (on) pal.primary else frostedCardColor(pal.container)
+                    rippleBg(fill, cornerR, withAlpha(if (on) pal.onPrimary else pal.onSurface, .13f))
                 } else tileBackground(pal, prefs.tileShape, on, h)
                 icon.setImageDrawable(svc.tinted(spec.meta.icon, if (on) pal.onPrimary else pal.onSurface))
                 label.setTextColor(if (on) pal.onPrimary else pal.onSurface)
@@ -1142,15 +1605,20 @@ class QuickSettingsUi(
     }
 
     private fun smallTile(spec: TileSpec): View {
-        val size = 60.dp
-        val col = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val circle = ImageView(svc).apply { setPadding(18.dp, 18.dp, 18.dp, 18.dp) }
-        val name = svc.text(spec.meta.label, 11f, pal.onVariant).apply {
+        val size = sTile(60).dp
+        val pad = sTile(18).dp
+        val col = LinearLayout(svc).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+        }
+        val circle = ImageView(svc).apply { setPadding(pad, pad, pad, pad) }
+        val name = svc.text(spec.meta.label, spTile(11f), pal.onVariant).apply {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
         }
         col.addView(circle, LinearLayout.LayoutParams(size, size))
-        col.addView(name, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 6.dp })
-        wire(circle, spec)
+        col.addView(name, LinearLayout.LayoutParams(-2, -2).apply { topMargin = sTile(6).dp })
+        wire(circle, spec, circle)
 
         var last: Boolean? = null
         updaters += {

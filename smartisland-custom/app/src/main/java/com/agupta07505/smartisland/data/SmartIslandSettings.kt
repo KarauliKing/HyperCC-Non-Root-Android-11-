@@ -218,7 +218,7 @@ data class SmartIslandSettings(
     val secondaryMergeMs: Int = IslandTimings.SECONDARY_IDLE_MS.toInt(),
     /** Minutes without an update before dropping a transfer card; 0 = never. */
     val transferExpiryMinutes: Int = DEFAULT_TRANSFER_EXPIRY_MINUTES,
-    val idleWidgetsEnabled: Boolean = false,
+    val idleWidgetsEnabled: Boolean = true,
     val idleWidgetsEnabledLandscape: Boolean = false,
     val idleOffAfterTapClose: Boolean = false,
     val idleOffAfterTapCloseLandscape: Boolean = false,
@@ -266,6 +266,8 @@ data class SmartIslandSettings(
     val weatherNightEndHour: Int = WeatherRules.DEFAULT_NIGHT_END,
     val netSpeedThresholdKbps: Int = NetSpeedRules.DEFAULT_KBPS,
     val netSpeedConnection: String = NetSpeedRules.CONN_ANY,
+    val alwaysShowNetSpeed: Boolean = false,
+    val hideNetSpeedArrow: Boolean = false,
     /** Per-widget schedules: which widgets rotate during work hours, at night. */
     val idleScheduleWorkEnabled: Boolean = false,
     val idleScheduleWorkHidden: String = "",

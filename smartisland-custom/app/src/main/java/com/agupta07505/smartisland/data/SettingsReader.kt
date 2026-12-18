@@ -638,7 +638,9 @@ private fun SmartIslandSettings.readWeather(prefs: Preferences): SmartIslandSett
         ),
         netSpeedConnection = NetSpeedRules.normalizeConnection(
             prefs[SettingsKeys.NetSpeedConnection] ?: defaults.netSpeedConnection
-        )
+        ),
+        alwaysShowNetSpeed = prefs[SettingsKeys.AlwaysShowNetSpeed] ?: defaults.alwaysShowNetSpeed,
+        hideNetSpeedArrow = prefs[SettingsKeys.HideNetSpeedArrow] ?: defaults.hideNetSpeedArrow
     )
 }
 

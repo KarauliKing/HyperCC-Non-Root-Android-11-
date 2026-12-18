@@ -9,12 +9,17 @@ import android.location.LocationManager
 import android.media.AudioManager
 import android.nfc.NfcAdapter
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 
 /** Senarai tile yang tersedia (digunakan oleh panel dan oleh skrin tetapan). */
 object TileCatalog {
@@ -37,17 +42,139 @@ object TileCatalog {
         Meta("sound", "Sound mode", R.drawable.ic_volume, true),
         Meta("invert", "Color inversion", R.drawable.ic_invert, true),
         Meta("screenshot", "Screenshot", R.drawable.ic_screenshot, true),
+        Meta("screen_record", "Screen record", R.drawable.ic_screen_record, true),
         Meta("lock", "Lock screen", R.drawable.ic_lock, true),
         Meta("power", "Power menu", R.drawable.ic_power, true),
     )
 
     fun meta(id: String) = all.firstOrNull { it.id == id }
 
+    data class RecorderTarget(val intent: Intent, val isService: Boolean, val packageName: String)
+
+    private val KNOWN_RECORDER_ACTIONS = listOf(
+        "coloros.intent.action.SCREEN_RECORDER",
+        "oplus.intent.action.SCREEN_RECORDER",
+        "miui.intent.action.SCREEN_RECORDER",
+        "com.samsung.android.app.screenrecorder.RECORDING",
+        "com.transsion.screenrecorder.action.START_RECORD",
+        "com.transsion.screenrecorder.START",
+        "android.intent.action.SCREEN_RECORDING"
+    )
+
+    private val KNOWN_RECORDER_PACKAGES = listOf(
+        "com.coloros.screenrecorder",
+        "com.oplus.screenrecorder",
+        "com.transsion.screenrecorder",
+        "com.rlk.screenrecorder",
+        "com.miui.screenrecorder",
+        "com.samsung.android.app.screenrecorder",
+        "com.vivo.screenrecorder",
+        "com.oneplus.screenrecorder",
+        "com.asus.screenrecorder",
+        "com.huawei.screenrecorder",
+        "com.hihonor.screenrecorder"
+    )
+
+    private fun canAccess(ctx: Context, permission: String?): Boolean =
+        permission.isNullOrEmpty() || ctx.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Resolves an exported, unprivileged activity or service for the device's built-in screen recorder, if callable. */
+    fun findBuiltInScreenRecorder(ctx: Context): RecorderTarget? {
+        val pm = ctx.packageManager
+        for (action in KNOWN_RECORDER_ACTIONS) {
+            val svcIntent = Intent(action)
+            val sInfo = runCatching { pm.resolveService(svcIntent, 0) }.getOrNull()?.serviceInfo
+            if (sInfo != null && sInfo.exported && canAccess(ctx, sInfo.permission)) {
+                svcIntent.component = ComponentName(sInfo.packageName, sInfo.name)
+                return RecorderTarget(svcIntent, isService = true, packageName = sInfo.packageName)
+            }
+            val actIntent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val aInfo = runCatching { pm.resolveActivity(actIntent, 0) }.getOrNull()?.activityInfo
+            if (aInfo != null && aInfo.exported && canAccess(ctx, aInfo.permission)) {
+                actIntent.component = ComponentName(aInfo.packageName, aInfo.name)
+                return RecorderTarget(actIntent, isService = false, packageName = aInfo.packageName)
+            }
+        }
+
+        val candidatePackages = linkedSetOf<String>().apply {
+            addAll(KNOWN_RECORDER_PACKAGES)
+            runCatching {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+                    .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0 || (it.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 }
+                    .filter { it.packageName.contains("screenrecord", ignoreCase = true) }
+                    .forEach { add(it.packageName) }
+            }
+        }
+
+        for (pkg in candidatePackages) {
+            val launch = runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull()
+            if (launch != null) {
+                val resolved = runCatching { pm.resolveActivity(launch, 0) }.getOrNull()?.activityInfo
+                if (resolved != null && resolved.exported && canAccess(ctx, resolved.permission)) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    return RecorderTarget(launch, isService = false, packageName = pkg)
+                }
+            }
+            val pkgInfo = runCatching {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES)
+            }.getOrNull() ?: continue
+            val exportedAct = pkgInfo.activities
+                ?.filter { it.exported && canAccess(ctx, it.permission) && nameScore(it.name) > 0 }
+                ?.sortedByDescending { nameScore(it.name) }
+                ?.firstOrNull()
+            if (exportedAct != null) {
+                val intent = Intent().setComponent(ComponentName(pkg, exportedAct.name))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return RecorderTarget(intent, isService = false, packageName = pkg)
+            }
+            val exportedSvc = pkgInfo.services
+                ?.filter { it.exported && canAccess(ctx, it.permission) && nameScore(it.name) > 0 }
+                ?.sortedByDescending { nameScore(it.name) }
+                ?.firstOrNull()
+            if (exportedSvc != null) {
+                val intent = Intent().setComponent(ComponentName(pkg, exportedSvc.name))
+                return RecorderTarget(intent, isService = true, packageName = pkg)
+            }
+        }
+
+        val sysUi = Intent().setComponent(
+            ComponentName("com.android.systemui", "com.android.systemui.screenrecord.ScreenRecordDialog")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val sysUiInfo = runCatching { pm.resolveActivity(sysUi, 0) }.getOrNull()?.activityInfo
+        if (sysUiInfo != null && sysUiInfo.exported && canAccess(ctx, sysUiInfo.permission)) {
+            return RecorderTarget(sysUi, isService = false, packageName = "com.android.systemui")
+        }
+        return null
+    }
+
+    private fun nameScore(name: String): Int = when {
+        name.contains("setting", ignoreCase = true) || name.contains("pref", ignoreCase = true) -> 0
+        name.contains("record", ignoreCase = true) || name.contains("float", ignoreCase = true) -> 3
+        name.contains("main", ignoreCase = true) || name.contains("home", ignoreCase = true) -> 2
+        else -> 1
+    }
+
+    fun launchBuiltInScreenRecorder(ctx: Context, target: RecorderTarget): Boolean {
+        return runCatching {
+            if (target.isService) {
+                if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(target.intent)
+                else ctx.startService(target.intent)
+            } else {
+                ctx.startActivity(target.intent)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     fun supportsTile(ctx: Context, id: String): Boolean = when (id) {
         "nfc" -> runCatching {
             ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC) &&
                 NfcAdapter.getDefaultAdapter(ctx) != null
         }.getOrDefault(false)
+        "screen_record" -> Build.VERSION.SDK_INT >= 29 ||
+            runCatching { findBuiltInScreenRecorder(ctx) != null }.getOrDefault(false)
         else -> true
     }
 }
@@ -325,6 +452,30 @@ class Tiles(private val svc: ControlCenterService) {
                 onLong = {},
                 subtitle = { "Tap" }),
 
+            TileSpec(TileCatalog.meta("screen_record")!!,
+                isOn = { ScreenRecordService.isRecording },
+                onTap = {
+                    if (ScreenRecordService.isRecording) {
+                        ScreenRecordService.stop(svc)
+                        svc.closePanel(false)
+                    } else {
+                        val target = TileCatalog.findBuiltInScreenRecorder(svc)
+                        svc.closePanel(false)
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            val oemLaunched = target != null && TileCatalog.launchBuiltInScreenRecorder(svc, target)
+                            if (!oemLaunched) {
+                                ScreenRecordActivity.launch(svc)
+                            }
+                        }, 260)
+                    }
+                },
+                onLong = {
+                    val target = TileCatalog.findBuiltInScreenRecorder(svc)
+                    val pkg = target?.packageName?.takeIf { it.isNotBlank() } ?: svc.packageName
+                    svc.openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$pkg")
+                },
+                subtitle = { if (it) "Recording" else "Record" }),
+
             TileSpec(TileCatalog.meta("lock")!!,
                 isOn = { false },
                 onTap = {
@@ -411,7 +562,7 @@ class Tiles(private val svc: ControlCenterService) {
                 }
             }
             "invert" -> toggleInvertDirect()
-            "screenshot", "lock", "power" -> { spec.onTap(); true }
+            "screenshot", "screen_record", "lock", "power" -> { spec.onTap(); true }
             else -> false
         }
     }

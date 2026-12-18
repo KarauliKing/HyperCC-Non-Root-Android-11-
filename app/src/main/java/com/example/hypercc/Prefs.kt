@@ -38,11 +38,24 @@ class Prefs(context: Context) {
     /** 0 = warna dinamik (wallpaper / Material You), selain itu warna ARGB tetap */
     var accent by int("accent", 0)
 
-    /** Kekuatan blur 0..100 */
-    var blur by int("blur", 70)
+    /** Kekuatan blur 0..100 (0 = tiada blur, lalai 65 = frosted blur aktif) */
+    var blur by int("blur_v2", 65)
 
-    /** Ketelusan panel 50..100 (100 = pekat) */
-    var opacity by int("opacity", 82)
+    /** Ketelusan panel 40..100 (100 = pekat, lalai 74 supaya blur nampak jelas) */
+    var opacity by int("opacity_v2", 74)
+
+    /** Saiz kad Wi-Fi, Data, Media Player, Brightness & Volume (60..140%, 100 = lalai kompak) */
+    var topControlsScale by int("top_scale_v2", 100)
+
+    /** Saiz butang / tile toggle pintasan (60..140%, 100 = lalai kompak) */
+    var toggleTilesScale by int("tile_scale_v2", 100)
+
+    /** Mod bunyi butang tunggal pada slider volum: 0 = Normal, 1 = Mute, 2 = Silent */
+    var volumeMode by int("volume_sound_mode", 0)
+    var savedMediaVolume by int("saved_media_volume", -1)
+
+    /** Animasi vektor Lottie dalam panel & aplikasi */
+    var lottieAnimations by bool("lottie_animations", true)
 
     /** 0 = dinamik (gaya Android 16), 1 = pil, 2 = segi empat bulat */
     var tileShape by int("tile_shape", 0)
@@ -56,9 +69,9 @@ class Prefs(context: Context) {
     /** Tukar sisi kiri/kanan */
     var swapSides by bool("swap_sides", false)
 
-    /** Tinggi kawasan leret: 0 = kecil (tinggi status bar), 1 = biasa (48dp, lalai), 2 = besar (72dp), 3 = sangat besar (96dp).
-     *  Kunci baru "trigger_level" supaya nilai lama (yang lalai 'besar') tidak terbawa. */
-    var triggerSize by int("trigger_level", 1)
+    /** Tinggi kawasan leret: 0 = stock (tinggi status bar), 1 = kecil (+6dp), 2 = sederhana (40dp), 3 = besar (54dp).
+     *  Kunci "trigger_level_v2" menjadikan ketinggian stock lalai secara automatik. */
+    var triggerSize by int("trigger_level_v2", 0)
 
     var haptics by bool("haptics", true)
 

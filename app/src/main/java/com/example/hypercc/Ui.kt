@@ -170,7 +170,7 @@ class M3Slider(
 
     private fun drawIcon(c: Canvas, d: Drawable?, h: Float) {
         d ?: return
-        val s = 24.dp
+        val s = dpToPx(heightDp * 0.48f).toInt().coerceIn(12.dp, 30.dp)
         val left = dpToPx(heightDp * 0.34f).toInt()
         val top = ((h - s) / 2f).toInt()
         d.setBounds(left, top, left + s, top + s)
@@ -212,15 +212,24 @@ class M3VerticalSlider(
     private val trackColor: Int = pal.high,
     private val activeIconColor: Int = pal.onPrimary,
     private val inactiveIconColor: Int = pal.onSurface,
+    private val onToggleMode: (() -> Unit)? = null,
     private val onChange: (Float) -> Unit
 ) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
     private val icon = ctx.tinted(iconRes, activeIconColor)
     private var value = 0.5f
+    private var badgeLabel = "A"
+    private var badgeHighlightColor = pal.primary
+    private var badgeActive = false
     private val touchSlop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
     private var verticalGesture = false
+    private var pendingBadgeTap = false
     var dragging = false
         private set
     var onRelease: (() -> Unit)? = null
@@ -232,6 +241,19 @@ class M3VerticalSlider(
         }
     }
 
+    fun setAutoMode(auto: Boolean) = setBadge("A", pal.primary, auto)
+
+    fun setBadge(label: String, highlightColor: Int, active: Boolean) {
+        if (badgeLabel != label || badgeHighlightColor != highlightColor || badgeActive != active) {
+            badgeLabel = label
+            badgeHighlightColor = highlightColor
+            badgeActive = active
+            invalidate()
+        }
+    }
+
+    private fun uiScale(): Float = (widthDp / 72f).coerceIn(0.58f, 1.40f)
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(widthDp.dp, heightDp.dp)
     }
@@ -239,6 +261,7 @@ class M3VerticalSlider(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        val s = uiScale()
         val radius = w / 2f
         val track = RectF(0f, 0f, w, h)
         paint.style = Paint.Style.FILL
@@ -252,35 +275,74 @@ class M3VerticalSlider(
         canvas.drawRoundRect(track, radius, radius, paint)
         canvas.restore()
 
-        val iconSize = 23.dp
+        if (onToggleMode != null) {
+            val badgeR = (13f * s).dpfOrPx()
+            val cx = w / 2f
+            val cy = (22f * s).dpfOrPx()
+            val badgeOnFill = cy > filledTop
+            paint.color = when {
+                badgeActive -> badgeHighlightColor
+                badgeOnFill -> withAlpha(activeIconColor, 0.16f)
+                else -> withAlpha(inactiveIconColor, 0.16f)
+            }
+            canvas.drawCircle(cx, cy, badgeR, paint)
+            badgeTextPaint.textSize = badgeR * (if (badgeLabel.length > 1) 0.72f else 0.94f)
+            badgeTextPaint.color = when {
+                badgeActive -> Color.WHITE
+                badgeOnFill -> activeIconColor
+                else -> inactiveIconColor
+            }
+            val fm = badgeTextPaint.fontMetrics
+            val textY = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(badgeLabel, cx, textY, badgeTextPaint)
+        }
+
+        val iconSize = dpToPx(23f * s).toInt().coerceAtLeast(10.dp)
         val iconLeft = ((w - iconSize) / 2f).toInt()
-        val iconTop = (h - iconSize - 16.dp).toInt().coerceAtLeast(4.dp)
+        val iconTop = (h - iconSize - dpToPx(16f * s)).toInt().coerceAtLeast(4.dp)
         val iconIsOnFill = iconTop + iconSize > filledTop
         icon.setTint(if (iconIsOnFill) activeIconColor else inactiveIconColor)
         icon.setBounds(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize)
         icon.draw(canvas)
     }
 
+    private fun Float.dpfOrPx(): Float = dpToPx(this)
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                dragging = true
                 downX = event.x
                 downY = event.y
                 verticalGesture = false
+                pendingBadgeTap = onToggleMode != null && event.y <= dpToPx(44f * uiScale())
+                dragging = !pendingBadgeTap
                 parent?.requestDisallowInterceptTouchEvent(true)
-                updateValue(event.y)
+                if (!pendingBadgeTap) updateValue(event.y)
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = kotlin.math.abs(event.x - downX)
                 val dy = kotlin.math.abs(event.y - downY)
-                if (!verticalGesture && dy > touchSlop && dy > dx * 1.15f) {
-                    verticalGesture = true
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                if (pendingBadgeTap && (dy > touchSlop || dx > touchSlop)) {
+                    pendingBadgeTap = false
+                    dragging = true
                 }
-                if (verticalGesture || dy >= dx) updateValue(event.y)
+                if (!pendingBadgeTap) {
+                    if (!verticalGesture && dy > touchSlop && dy > dx * 1.15f) {
+                        verticalGesture = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (verticalGesture || dy >= dx) updateValue(event.y)
+                }
             }
             MotionEvent.ACTION_UP -> {
+                if (pendingBadgeTap) {
+                    pendingBadgeTap = false
+                    dragging = false
+                    verticalGesture = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    onToggleMode?.invoke()
+                    return true
+                }
                 if (verticalGesture || kotlin.math.abs(event.y - downY) >= kotlin.math.abs(event.x - downX)) {
                     updateValue(event.y)
                 }
@@ -290,7 +352,7 @@ class M3VerticalSlider(
                 onRelease?.invoke()
             }
             MotionEvent.ACTION_CANCEL -> {
-                // A horizontal page swipe is allowed to take over the slider gesture.
+                pendingBadgeTap = false
                 dragging = false
                 verticalGesture = false
                 parent?.requestDisallowInterceptTouchEvent(false)

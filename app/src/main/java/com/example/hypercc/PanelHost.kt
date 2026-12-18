@@ -58,15 +58,21 @@ class PanelHost(
     private var maxContentH = 0
     private var pageChanging = false
 
-    // Blur dua cara: (1) tangkapan skrin yang di-blur GPU (paling boleh dipercayai), (2) blur-behind tetingkap sebagai sandaran.
-    private val useBackdrop = Build.VERSION.SDK_INT >= 31 && backdrop != null && prefs.blur > 0
-    private val windowBlur: Boolean = !useBackdrop &&
-        Build.VERSION.SDK_INT >= 31 && prefs.blur > 0 && runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-    private val blurOk: Boolean = useBackdrop || windowBlur
+    // Blur: API 31+ uses GPU RenderEffect / window blur; API 30 (Android 11) uses fast StackBlur on scaled screenshot.
+    private var currentBackdrop: Bitmap? = backdrop
+    private val blurEnabled = prefs.blur > 0
+    private val useBackdrop = blurEnabled && Build.VERSION.SDK_INT >= 30 && backdrop != null
+    private val windowBlur: Boolean = blurEnabled && !useBackdrop &&
+        Build.VERSION.SDK_INT >= 31 && runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+    private var blurOk: Boolean = useBackdrop || windowBlur
     private var backdropView: ImageView? = null
     private val maxBlur = (prefs.blur / 100f * 150f).toInt()
-    private val scrimMax = if (blurOk) (if (pal.dark) .30f else .16f) else (if (pal.dark) .60f else .40f)
-    private val cardAlpha = (prefs.opacity / 100f).let { if (blurOk) it else max(it, .94f) }
+    private val scrimMax: Float
+        get() = if (blurOk) {
+            if (hyperFullScreen) (if (pal.dark) .12f else .05f) else (if (pal.dark) .22f else .10f)
+        } else (if (pal.dark) .58f else .36f)
+    private val cardAlpha: Float
+        get() = (prefs.opacity / 100f).let { if (blurOk) it else max(it, .88f) }
 
     private val root = DragRoot(svc)
     private val card = FrameLayout(svc)
@@ -122,18 +128,10 @@ class PanelHost(
         }, FrameLayout.LayoutParams(if (hyperFullScreen) 58.dp else 36.dp, 4.dp, Gravity.CENTER))
         outer.addView(handle, LinearLayout.LayoutParams(-1, handleH))
 
-        card.background = if (hyperFullScreen) rounded(withAlpha(pal.surface, cardAlpha), 0f)
-            else cornerShape(withAlpha(pal.surface, cardAlpha), 0f, 0f, 32.dpf, 32.dpf)
+        card.background = panelCardBg()
         card.addView(outer, FrameLayout.LayoutParams(-1, if (hyperFullScreen) -1 else -2))
-        if (useBackdrop) {
-            val r = (prefs.blur / 100f * 60f).coerceAtLeast(1f)
-            backdropView = ImageView(svc).apply {
-                scaleType = ImageView.ScaleType.FIT_XY
-                setImageBitmap(backdrop)
-                setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-                alpha = 0f
-            }
-            root.addView(backdropView, FrameLayout.LayoutParams(-1, -1))
+        if (useBackdrop && backdrop != null) {
+            installBackdropView(backdrop, progress)
         }
         root.addView(card, FrameLayout.LayoutParams(-1, if (hyperFullScreen) -1 else -2, Gravity.TOP))
         card.visibility = View.INVISIBLE
@@ -149,6 +147,58 @@ class PanelHost(
         }
     }
 
+    private fun panelCardBg(): android.graphics.drawable.Drawable {
+        if (hyperFullScreen) {
+            if (blurOk) {
+                val frac = ((prefs.opacity - 40).coerceIn(0, 60) / 60f)
+                val veilAlpha = if (pal.dark) 0.08f + frac * 0.24f else 0.08f + frac * 0.22f
+                val veilBase = if (pal.dark) 0xFF0A0C12.toInt() else 0xFFF4F6FA.toInt()
+                return rounded(withAlpha(veilBase, veilAlpha), 0f)
+            }
+            return rounded(withAlpha(pal.surface, max(cardAlpha, .90f)), 0f)
+        }
+        return cornerShape(withAlpha(pal.surface, cardAlpha), 0f, 0f, 32.dpf, 32.dpf)
+    }
+
+    fun applyBackdrop(bmp: Bitmap) {
+        if (destroyed || prefs.blur <= 0) {
+            runCatching { bmp.recycle() }
+            return
+        }
+        blurOk = true
+        card.background = panelCardBg()
+        installBackdropView(bmp, progress)
+    }
+
+    private fun installBackdropView(rawBmp: Bitmap, initialAlpha: Float) {
+        val displayBmp = if (Build.VERSION.SDK_INT >= 31) {
+            rawBmp
+        } else {
+            val r1 = (prefs.blur / 100f * 20f).toInt().coerceIn(2, 20)
+            val r2 = (prefs.blur / 100f * 14f).toInt().coerceIn(1, 14)
+            val firstPass = fastStackBlur(rawBmp, r1)
+            if (r2 >= 2) fastStackBlur(firstPass, r2) else firstPass
+        }
+        if (displayBmp !== currentBackdrop) {
+            currentBackdrop?.let { old -> if (old !== rawBmp) runCatching { old.recycle() } }
+            currentBackdrop = displayBmp
+        }
+        val iv = backdropView ?: ImageView(svc).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleX = 1.04f
+            scaleY = 1.04f
+            backdropView = this
+            root.addView(this, 0, FrameLayout.LayoutParams(-1, -1))
+        }
+        iv.setImageBitmap(displayBmp)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val r = (prefs.blur / 100f * 60f).coerceAtLeast(1f)
+            iv.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        }
+        iv.alpha = initialAlpha
+        root.setBackgroundColor(Color.argb((progress * scrimMax * 255f).toInt(), 0, 0, 0))
+    }
+
     private fun renderPanelContent() {
         val slot = contentSlot ?: return
         qs?.dispose()
@@ -158,9 +208,12 @@ class PanelHost(
         scroller = null
         slot.removeAllViews()
 
+        val switchToNotif: (() -> Unit)? = if (!prefs.singlePanel) ({ switchPage(ControlCenterService.NOTIF, 1) }) else null
+        val switchToQs: (() -> Unit)? = if (!prefs.singlePanel) ({ switchPage(ControlCenterService.QS, -1) }) else null
+
         when (kind) {
             ControlCenterService.QS -> {
-                val q = QuickSettingsUi(svc, pal, prefs, svc.tiles, startEditing)
+                val q = QuickSettingsUi(svc, pal, prefs, svc.tiles, startEditing, switchToNotif)
                 qs = q
                 val sv = panelScroller(maxContentH)
                 sv.addView(q.view, ViewGroup.LayoutParams(-1, -2))
@@ -168,7 +221,7 @@ class PanelHost(
                 scroller = sv
             }
             ControlCenterService.NOTIF -> {
-                val n = NotificationsUi(svc, pal)
+                val n = NotificationsUi(svc, pal, prefs, switchToQs)
                 notifs = n
                 slot.addView(n.header)
                 val sv = panelScroller(maxContentH - 72.dp)
@@ -180,7 +233,7 @@ class PanelHost(
             }
             else -> {
                 val q = QuickSettingsUi(svc, pal, prefs, svc.tiles, startEditing)
-                val n = NotificationsUi(svc, pal)
+                val n = NotificationsUi(svc, pal, prefs)
                 qs = q
                 notifs = n
                 val inner = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
@@ -334,7 +387,10 @@ class PanelHost(
         notifs?.dispose()
         runCatching { wm.removeViewImmediate(root) }
         backdropView?.setImageDrawable(null)
-        backdrop?.let { runCatching { it.recycle() } }
+        val prevBackdrop = currentBackdrop
+        currentBackdrop = null
+        prevBackdrop?.let { runCatching { it.recycle() } }
+        backdrop?.let { b -> if (b !== prevBackdrop) runCatching { b.recycle() } }
         svc.onPanelClosed(this)
     }
 
@@ -378,13 +434,10 @@ class PanelHost(
         }
 
         private fun canStartHorizontal(e: MotionEvent): Boolean {
-            if (downOnSlider) return false
+            if (downOnSlider || downOnNotificationCard) return false
             if (kind == ControlCenterService.BOTH || qs?.isEditing == true || qs?.isShowingDetails == true) return false
             val dx = e.rawX - downX
             val dy = e.rawY - downY
-            // Dalam halaman notifikasi, leret ke kanan pada kad kembali ke Quick Settings.
-            // Leret ke kiri pada kad kekal sebagai gesture buang notifikasi.
-            if (downOnNotificationCard && !(kind == ControlCenterService.NOTIF && dx > 0f)) return false
             return abs(dx) > slop * 1.25f && abs(dx) > abs(dy) * 1.35f
         }
 
@@ -433,8 +486,8 @@ class PanelHost(
             val accepted = up && (abs(dx) >= threshold || (abs(vx) >= 650.dp && abs(dx) > slop))
             val direction = if (dx < 0) -1 else 1
             val target = when {
-                accepted && kind == ControlCenterService.QS && direction < 0 -> ControlCenterService.NOTIF
-                accepted && kind == ControlCenterService.NOTIF && direction > 0 -> ControlCenterService.QS
+                accepted && kind == ControlCenterService.QS && direction > 0 -> ControlCenterService.NOTIF
+                accepted && kind == ControlCenterService.NOTIF && direction < 0 -> ControlCenterService.QS
                 else -> null
             }
             if (target != null) switchPage(target, direction)
@@ -513,5 +566,114 @@ class PanelHost(
             }
             return true
         }
+    }
+
+    /** Fast Kotlin StackBlur for Android 11 (API 30) where RenderEffect is unavailable. */
+    private fun fastStackBlur(sentBitmap: Bitmap, radius: Int): Bitmap {
+        val bitmap = sentBitmap.copy(Bitmap.Config.ARGB_8888, true)
+        if (radius < 1) return bitmap
+        val w = bitmap.width
+        val h = bitmap.height
+        val pix = IntArray(w * h)
+        bitmap.getPixels(pix, 0, w, 0, 0, w, h)
+        val wm = w - 1
+        val hm = h - 1
+        val wh = w * h
+        val div = radius + radius + 1
+        val r = IntArray(wh)
+        val g = IntArray(wh)
+        val b = IntArray(wh)
+        var rsum: Int; var gsum: Int; var bsum: Int
+        var x: Int; var y: Int; var i: Int; var p: Int; var yp: Int; var yi: Int; var yw: Int
+        val vmin = IntArray(max(w, h))
+        var divsum = (div + 1) shr 1
+        divsum *= divsum
+        val dv = IntArray(256 * divsum)
+        i = 0
+        while (i < 256 * divsum) { dv[i] = i / divsum; i++ }
+        yi = 0; yw = 0
+        val stack = Array(div) { IntArray(3) }
+        var stackpointer: Int; var stackstart: Int
+        var sir: IntArray; var rbs: Int
+        val r1 = radius + 1
+        var routsum: Int; var goutsum: Int; var boutsum: Int
+        var rinsum: Int; var ginsum: Int; var binsum: Int
+
+        y = 0
+        while (y < h) {
+            rinsum = 0; ginsum = 0; binsum = 0; routsum = 0; goutsum = 0; boutsum = 0; rsum = 0; gsum = 0; bsum = 0
+            i = -radius
+            while (i <= radius) {
+                p = pix[yi + minOf(wm, maxOf(i, 0))]
+                sir = stack[i + radius]
+                sir[0] = (p and 0xff0000) shr 16
+                sir[1] = (p and 0x00ff00) shr 8
+                sir[2] = p and 0x0000ff
+                rbs = r1 - abs(i)
+                rsum += sir[0] * rbs; gsum += sir[1] * rbs; bsum += sir[2] * rbs
+                if (i > 0) { rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2] }
+                else { routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2] }
+                i++
+            }
+            stackpointer = radius
+            x = 0
+            while (x < w) {
+                r[yi] = dv[rsum]; g[yi] = dv[gsum]; b[yi] = dv[bsum]
+                rsum -= routsum; gsum -= goutsum; bsum -= boutsum
+                stackstart = stackpointer - radius + div
+                sir = stack[stackstart % div]
+                routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
+                if (y == 0) vmin[x] = minOf(x + radius + 1, wm)
+                p = pix[yw + vmin[x]]
+                sir[0] = (p and 0xff0000) shr 16; sir[1] = (p and 0x00ff00) shr 8; sir[2] = p and 0x0000ff
+                rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
+                rsum += rinsum; gsum += ginsum; bsum += binsum
+                stackpointer = (stackpointer + 1) % div
+                sir = stack[stackpointer % div]
+                routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
+                rinsum -= sir[0]; ginsum -= sir[1]; binsum -= sir[2]
+                yi++; x++
+            }
+            yw += w; y++
+        }
+        x = 0
+        while (x < w) {
+            rinsum = 0; ginsum = 0; binsum = 0; routsum = 0; goutsum = 0; boutsum = 0; rsum = 0; gsum = 0; bsum = 0
+            yp = -radius * w
+            i = -radius
+            while (i <= radius) {
+                yi = maxOf(0, yp) + x
+                sir = stack[i + radius]
+                sir[0] = r[yi]; sir[1] = g[yi]; sir[2] = b[yi]
+                rbs = r1 - abs(i)
+                rsum += r[yi] * rbs; gsum += g[yi] * rbs; bsum += b[yi] * rbs
+                if (i > 0) { rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2] }
+                else { routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2] }
+                if (i < hm) yp += w
+                i++
+            }
+            yi = x; stackpointer = radius
+            y = 0
+            while (y < h) {
+                pix[yi] = (-0x1000000 and pix[yi]) or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
+                rsum -= routsum; gsum -= goutsum; bsum -= boutsum
+                stackstart = stackpointer - radius + div
+                sir = stack[stackstart % div]
+                routsum -= sir[0]; goutsum -= sir[1]; boutsum -= sir[2]
+                if (x == 0) vmin[y] = minOf(y + r1, hm) * w
+                p = x + vmin[y]
+                sir[0] = r[p]; sir[1] = g[p]; sir[2] = b[p]
+                rinsum += sir[0]; ginsum += sir[1]; binsum += sir[2]
+                rsum += rinsum; gsum += ginsum; bsum += binsum
+                stackpointer = (stackpointer + 1) % div
+                sir = stack[stackpointer]
+                routsum += sir[0]; goutsum += sir[1]; boutsum += sir[2]
+                rinsum -= sir[0]; ginsum -= sir[1]; binsum -= sir[2]
+                yi += w; y++
+            }
+            x++
+        }
+        bitmap.setPixels(pix, 0, w, 0, 0, w, h)
+        return bitmap
     }
 }

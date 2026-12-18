@@ -853,6 +853,10 @@
     <string name="net_cfg_open">Network speed settings</string>
     <string name="cal_cfg_open">Calendar settings</string>
     <string name="net_cfg_title">Network speed</string>
+    <string name="net_cfg_always_title">Show internet speed</string>
+    <string name="net_cfg_always_desc">Off by default. Turn on here in the app to show live speed in the island (and tiny during calls &amp; notifications). Auto-hides when Wi-Fi and Mobile Data are off.</string>
+    <string name="net_cfg_hide_arrow_title">Hide speed arrow</string>
+    <string name="net_cfg_hide_arrow_desc">Off by default. Turn on to hide ↑ / ↓ direction arrows and show only the speed value.</string>
     <string name="net_cfg_intro">Shows only the busier direction: one arrow and one number, like ↓ 4.2M. Switches to ↑ when upload is higher.</string>
     <string name="net_cfg_threshold_title">Show when traffic is above</string>
     <string name="net_cfg_off">Off</string>
